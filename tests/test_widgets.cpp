@@ -1209,6 +1209,39 @@ static void testSelectedText() {
     CHECK(empty.selectedText().empty());
 }
 
+static void testGoToLine() {
+    Window window{"goto", 400, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    int changes = 0;
+    auto box = textarea("", 3).onChange([&] { ++changes; });
+    ui.add(column(box));
+    CHECK(box.lineCount() == 1 && box.line() == 1);
+    std::string text = "첫째 줄이 아주 길어서 화면에서 여러 번 접혀 보이는 글입니다 정말로 아주 깁니다\n둘째\n";
+    for (int i = 3; i <= 40; ++i) text += "줄 " + std::to_string(i) + "\n";
+    text += "마지막";
+    box.setText(text);
+    ui.paint();
+    CHECK(box.lineCount() == 41);
+    CHECK(box.goToLine(2) && box.line() == 2 && !box.hasSelection());
+    typeText(ui, "");
+    CHECK(box.goToLine(41) && box.line() == 41 && findText(ui, "마지막"));
+    CHECK(box.goToLine(1) && box.line() == 1 && !findText(ui, "마지막"));
+    CHECK(box.goToLine(30) && findText(ui, "줄 30"));
+    box.selectAll();
+    CHECK(!box.goToLine(0) && !box.goToLine(42) && box.hasSelection());
+    CHECK(box.goToLine(40) && !box.hasSelection() && box.line() == 40);
+    box.replace("X");
+    CHECK(box.selectedText().empty() && box.text().find("X줄 40") != std::string::npos);
+    box.undo();
+    box.setText("a\n");
+    CHECK(box.lineCount() == 2 && box.goToLine(2) && box.line() == 2);
+    CHECK(changes == 2 && !box.canUndo());
+    TextArea empty;
+    CHECK(empty.lineCount() == 0 && empty.line() == 0 && !empty.goToLine(1));
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1238,6 +1271,7 @@ int main() {
     testFloating();
     testReplace();
     testSelectedText();
+    testGoToLine();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;
