@@ -243,6 +243,7 @@ public:
     std::string selectedText() const;
     int lineCount() const;
     int line() const;
+    int column() const;
     bool goToLine(int n) const;
     void setWrap(bool on) const;
     bool wraps() const;
@@ -508,6 +509,7 @@ public:
     virtual std::string selection() const;
     virtual int textLines() const;
     virtual int caretLine() const;
+    virtual int caretColumn() const;
     virtual void setWrapping(bool on);
     virtual int wrapping() const;
     virtual bool moveToLine(int n);

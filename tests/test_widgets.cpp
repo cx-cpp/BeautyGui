@@ -1317,6 +1317,48 @@ static void testWordWrap() {
     CHECK(!empty.wraps());
 }
 
+static void testColumn() {
+    Window window{"column", 400, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    auto box = textarea("", 4);
+    ui.add(column(box));
+    CHECK(box.column() == 1 && box.line() == 1);
+    std::string longLine;
+    for (int i = 0; i < 20; ++i) longLine += "word ";
+    box.setText("abc\n가나다\n\tx\n" + longLine + "end");
+    ui.paint();
+    auto first = textsWith(ui, "end");
+    CHECK(!first.empty());
+    if (first.empty()) return;
+    send(ui, EventType::MouseDown, first[0]->x + 2, first[0]->y + 4);
+    send(ui, EventType::MouseUp, first[0]->x + 2, first[0]->y + 4);
+    CHECK(box.goToLine(1) && box.column() == 1);
+    press(ui, Key::End);
+    CHECK(box.line() == 1 && box.column() == 4);
+    press(ui, Key::Right);
+    CHECK(box.line() == 2 && box.column() == 1);
+    press(ui, Key::End);
+    CHECK(box.line() == 2 && box.column() == 4);
+    press(ui, Key::Left);
+    CHECK(box.column() == 3);
+    CHECK(box.goToLine(3));
+    press(ui, Key::Right);
+    CHECK(box.column() == 2);
+    press(ui, Key::End);
+    CHECK(box.column() == 3);
+    for (int wrap = 0; wrap < 2; ++wrap) {
+        box.setWrap(wrap == 0);
+        ui.paint();
+        CHECK(box.find("end"));
+        press(ui, Key::Right);
+        CHECK(box.line() == 4 && box.column() == static_cast<int>(longLine.size()) + 4);
+    }
+    TextArea empty;
+    CHECK(empty.column() == 0);
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1348,6 +1390,7 @@ int main() {
     testSelectedText();
     testGoToLine();
     testWordWrap();
+    testColumn();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

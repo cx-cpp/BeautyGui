@@ -828,6 +828,12 @@ public:
         return static_cast<int>(std::count(value_.begin(), value_.begin() + static_cast<std::ptrdiff_t>(at), '\n')) + 1;
     }
 
+    int caretColumn() const override {
+        std::size_t at = std::min(view_.cursor, value_.size());
+        std::size_t start = std::string_view(value_).substr(0, at).rfind('\n') + 1;
+        return static_cast<int>(std::count_if(value_.begin() + static_cast<std::ptrdiff_t>(start), value_.begin() + static_cast<std::ptrdiff_t>(at), [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; })) + 1;
+    }
+
     bool moveToLine(int n) override {
         refresh();
         if (n < 1 || n > textLines()) return false;
