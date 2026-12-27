@@ -132,6 +132,7 @@ public:
 
     operator NodePtr() const { return link_ ? std::move(link_->pending) : NodePtr{}; }
     explicit operator bool() const { return link_ && link_->node; }
+    Widget enabled(std::function<bool()> when) const;
     static const char* kind() { return nullptr; }
     static bool accepts(const detail::Node&) { return true; }
 
@@ -158,6 +159,10 @@ public:
     Self icon(const std::string& source) const { return apply([&](NodePtr& p) { std::move(p).icon(source); }); }
     Self enabled(bool& flag) const { return apply([&](NodePtr& p) { std::move(p).enabled(flag); }); }
     Self enabled(bool&& value) const { return apply([&](NodePtr& p) { std::move(p).enabled(std::move(value)); }); }
+    Self enabled(std::function<bool()> when) const {
+        Widget::enabled(std::move(when));
+        return Self(this->link_);
+    }
     Self onClick(std::function<void()> callback) const { return apply([&](NodePtr& p) { std::move(p).onClick(std::move(callback)); }); }
     Self onChange(std::function<void()> callback) const { return apply([&](NodePtr& p) { std::move(p).onChange(std::move(callback)); }); }
     Self onSubmit(std::function<void()> callback) const { return apply([&](NodePtr& p) { std::move(p).onSubmit(std::move(callback)); }); }
@@ -189,6 +194,10 @@ public:
     void copy() const;
     void paste() const;
     void selectAll() const;
+    bool hasSelection() const;
+    bool canUndo() const;
+    bool canRedo() const;
+    void erase() const;
     static const char* kind() { return "input"; }
     static bool accepts(const detail::Node& node);
 };
@@ -204,6 +213,10 @@ public:
     void copy() const;
     void paste() const;
     void selectAll() const;
+    bool hasSelection() const;
+    bool canUndo() const;
+    bool canRedo() const;
+    void erase() const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -435,6 +448,7 @@ public:
     virtual bool addOnTabClose(std::function<void(int)> callback);
     virtual bool addOnPageChange(std::function<void(int)> callback);
     virtual bool editCommand(Key key);
+    virtual unsigned editState() const;
     virtual void setShortcut(const std::string& keys);
     virtual std::string shortcutError() const;
     static void chain(std::function<void()>& slot, std::function<void()> callback);
