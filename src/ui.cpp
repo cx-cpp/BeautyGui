@@ -7212,6 +7212,7 @@ struct detail::TabList {
     std::uintptr_t version = 1;
     std::weak_ptr<TabList> self;
     std::string pages_name;
+    std::function<bool(int)> close_request;
 };
 
 struct detail::PageList {
@@ -7238,6 +7239,12 @@ TabBar tabbar(std::vector<std::string> tabs) {
         page = std::move(page).closable([at, entry] {
             auto found = std::find(at->entries.begin(), at->entries.end(), entry);
             if (found == at->entries.end()) return;
+            if (at->close_request) {
+                std::function<bool(int)> ask = at->close_request;
+                if (!ask(static_cast<int>(found - at->entries.begin()))) return;
+                found = std::find(at->entries.begin(), at->entries.end(), entry);
+                if (found == at->entries.end()) return;
+            }
             at->entries.erase(found);
             ++at->version;
         }).dirty(entry->dirty);
@@ -7396,6 +7403,10 @@ void TabBar::setText(int index, std::string text) const {
 
 void TabBar::setDirty(int index, bool dirty) const {
     if (TabList::Entry* entry = tabEntry(node(), index)) entry->dirty = dirty;
+}
+
+void TabBar::onCloseRequest(std::function<bool(int)> function) const {
+    if (TabList* list = tabList(node())) list->close_request = std::move(function);
 }
 
 bool TabBar::dirty(int index) const {
