@@ -183,6 +183,12 @@ public:
     using Handle::Handle;
     std::string text() const;
     void setText(std::string text) const;
+    void undo() const;
+    void redo() const;
+    void cut() const;
+    void copy() const;
+    void paste() const;
+    void selectAll() const;
     static const char* kind() { return "input"; }
     static bool accepts(const detail::Node& node);
 };
@@ -192,6 +198,12 @@ public:
     using Handle::Handle;
     std::string text() const;
     void setText(std::string text) const;
+    void undo() const;
+    void redo() const;
+    void cut() const;
+    void copy() const;
+    void paste() const;
+    void selectAll() const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -422,6 +434,7 @@ public:
     virtual bool addOnPick(std::function<void(const std::string&)> callback);
     virtual bool addOnTabClose(std::function<void(int)> callback);
     virtual bool addOnPageChange(std::function<void(int)> callback);
+    virtual bool editCommand(Key key);
     virtual void setShortcut(const std::string& keys);
     virtual std::string shortcutError() const;
     static void chain(std::function<void()>& slot, std::function<void()> callback);

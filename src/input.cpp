@@ -251,7 +251,7 @@ protected:
     }
 
     bool editKey(const Event& e, Window& window) {
-        if (e.ctrl) return command(e, window);
+        if (e.ctrl) return command(e.key, e.shift);
         switch (e.key) {
             case Key::Left: move(low() != high() && !e.shift ? low() : prevPos(value_, view_.cursor), e.shift); return true;
             case Key::Right: move(low() != high() && !e.shift ? high() : nextPos(value_, view_.cursor), e.shift); return true;
@@ -269,27 +269,34 @@ protected:
         }
     }
 
-    bool command(const Event& e, Window& window) {
-        switch (e.key) {
+    bool editCommand(Key key) override {
+        refresh();
+        bool used = command(key, false);
+        notify();
+        return used;
+    }
+
+    bool command(Key key, bool shift) {
+        switch (key) {
             case Key::A: selectAll(); return true;
             case Key::C:
             case Key::X:
                 if (low() != high()) {
-                    window.setClipboard(value_.substr(low(), high() - low()));
-                    if (e.key == Key::X) replace("", Edit::Other);
+                    writeClipboard(value_.substr(low(), high() - low()));
+                    if (key == Key::X) replace("", Edit::Other);
                 }
                 return true;
             case Key::V: {
-                std::string text = clean(window.clipboard());
+                std::string text = clean(readClipboard());
                 if (!text.empty()) replace(text, Edit::Other);
                 return true;
             }
-            case Key::Z: e.shift ? restore(redo_, undo_) : restore(undo_, redo_); return true;
+            case Key::Z: shift ? restore(redo_, undo_) : restore(undo_, redo_); return true;
             case Key::Y: restore(redo_, undo_); return true;
-            case Key::Left: move(wordLeft(value_, view_.cursor), e.shift); return true;
-            case Key::Right: move(wordRight(value_, view_.cursor), e.shift); return true;
-            case Key::Home: move(0, e.shift); return true;
-            case Key::End: move(value_.size(), e.shift); return true;
+            case Key::Left: move(wordLeft(value_, view_.cursor), shift); return true;
+            case Key::Right: move(wordRight(value_, view_.cursor), shift); return true;
+            case Key::Home: move(0, shift); return true;
+            case Key::End: move(value_.size(), shift); return true;
             case Key::Backspace: erase(wordLeft(value_, view_.cursor)); return true;
             case Key::Delete: erase(wordRight(value_, view_.cursor)); return true;
             default: return false;

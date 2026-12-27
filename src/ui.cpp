@@ -5234,6 +5234,8 @@ bool Node::addOnTabClose(std::function<void(int)>) { return false; }
 
 bool Node::addOnPageChange(std::function<void(int)>) { return false; }
 
+bool Node::editCommand(Key) { return false; }
+
 void Node::setShortcut(const std::string&) {}
 
 std::string Node::shortcutError() const { return {}; }
@@ -7297,6 +7299,38 @@ std::string Input::text() const { return node() && node()->values.text ? *node()
 void Input::setText(std::string text) const {
     if (node() && node()->values.text) *node()->values.text = std::move(text);
 }
+
+namespace {
+
+void editBox(Node* node, Key key) {
+    if (node) node->editCommand(key);
+}
+
+}  // namespace
+
+void Input::undo() const { editBox(node(), Key::Z); }
+
+void Input::redo() const { editBox(node(), Key::Y); }
+
+void Input::cut() const { editBox(node(), Key::X); }
+
+void Input::copy() const { editBox(node(), Key::C); }
+
+void Input::paste() const { editBox(node(), Key::V); }
+
+void Input::selectAll() const { editBox(node(), Key::A); }
+
+void TextArea::undo() const { editBox(node(), Key::Z); }
+
+void TextArea::redo() const { editBox(node(), Key::Y); }
+
+void TextArea::cut() const { editBox(node(), Key::X); }
+
+void TextArea::copy() const { editBox(node(), Key::C); }
+
+void TextArea::paste() const { editBox(node(), Key::V); }
+
+void TextArea::selectAll() const { editBox(node(), Key::A); }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 
