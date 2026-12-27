@@ -63,24 +63,36 @@ struct Fixture {
     Window window{"dialog", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    bool ask = false;
-    bool more = false;
     int removed = 0;
     int closes = 0;
     int behind = 0;
-    int count = 2;
-    std::string name = "x";
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column({}, button("Open", [this] { ask = true; }), button("Behind", [this] { ++behind; }),
-                      dialog(ask, "Delete ", count, " files",
-                             column({}, input("Name", name), row({}, button("Cancel", [this] { ask = false; }), button("Delete", [this] { ++removed; ask = false; }), button("More", [this] { more = true; })),
-                                    dialog(more, "Sure?", button("Yes", [this] { more = false; }))),
-                             [this] { ++closes; })));
+        ui.add(column({}, button({"open", nullptr, nullptr}, "Open", nullptr), button({"behind", nullptr, nullptr}, "Behind", nullptr),
+                      dialog({"ask", nullptr}, "Delete 2 files",
+                             column({}, input({"name", nullptr}, "Name", "x"),
+                                    row({}, button({"cancel", nullptr, nullptr}, "Cancel", nullptr), button({"delete", nullptr, nullptr}, "Delete", nullptr), button({"more", nullptr, nullptr}, "More", nullptr)),
+                                    dialog({"sure", nullptr}, "Sure?", button({"yes", nullptr, nullptr}, "Yes", nullptr))))));
+        ui.onClick("open", [](Ui& self) { self.setVisible("ask", true); });
+        ui.onClick("behind", [this](Ui&) { ++behind; });
+        ui.onClick("cancel", [](Ui& self) { self.setVisible("ask", false); });
+        ui.onClick("delete", [this](Ui& self) {
+            ++removed;
+            self.setVisible("ask", false);
+        });
+        ui.onClick("more", [](Ui& self) { self.setVisible("sure", true); });
+        ui.onClick("yes", [](Ui& self) { self.setVisible("sure", false); });
+        ui.onClose("ask", [this](Ui& self) {
+            ++closes;
+            self.setVisible("ask", false);
+        });
+        ui.onClose("sure", [](Ui& self) { self.setVisible("sure", false); });
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
         UiAccess::paint(ui);
     }
+    bool ask() { return text(ui, ui.getText("ask")) != nullptr; }
+    bool more() { return text(ui, "Sure?") != nullptr; }
 };
 
 static bool ringAround(Ui& ui, float x, float y) {
@@ -108,7 +120,7 @@ static void testOpen() {
     Fixture f;
     CHECK(!box(f.ui) && !text(f.ui, "Delete 2 files"));
     click(f.ui, 20, 14);
-    CHECK(f.ask);
+    CHECK(f.ask());
     const RectCommand* back = find(f.ui, 0, 0, 400, 300);
     CHECK(back && back->color == (Color{0, 0, 0, 89}));
     const RectCommand* b = box(f.ui);
@@ -118,13 +130,13 @@ static void testOpen() {
     CHECK(caret(f.ui) && !ringAround(f.ui, -4, -4));
     click(f.ui, 20, 40);
     click(f.ui, 5, 5);
-    CHECK(f.behind == 0 && f.ask && caret(f.ui));
-    f.count = 5;
+    CHECK(f.behind == 0 && f.ask() && caret(f.ui));
+    f.ui.change("ask", "Delete 5 files");
     CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "Delete 5 files"));
     const TextCommand* cancel = text(f.ui, "Cancel");
     CHECK(cancel);
     if (cancel) click(f.ui, cancel->x + 5, cancel->y + 5);
-    CHECK(!box(f.ui) && !f.ask && f.closes == 1);
+    CHECK(!box(f.ui) && !f.ask() && f.closes == 0);
     click(f.ui, 20, 40);
     CHECK(f.behind == 1);
 }
@@ -133,7 +145,7 @@ static void testKeys() {
     Fixture f;
     key(f.ui, Key::Tab);
     key(f.ui, Key::Space);
-    CHECK(f.ask && caret(f.ui));
+    CHECK(f.ask() && caret(f.ui));
     const RectCommand* b = box(f.ui);
     float bx = b ? b->x : 0;
     float by = b ? b->y : 0;
@@ -149,16 +161,16 @@ static void testKeys() {
     CHECK(ringAround(f.ui, cx - 3, by + 20 - 3));
     key(f.ui, Key::Tab, true);
     key(f.ui, Key::Enter);
-    CHECK(f.more && f.ask);
+    CHECK(f.more() && f.ask());
     (void)bx;
     key(f.ui, Key::Escape);
-    CHECK(!f.more && f.ask && f.closes == 0);
+    CHECK(!f.more() && f.ask() && f.closes == 0);
     CHECK(text(f.ui, "More") && !text(f.ui, "Sure?"));
     key(f.ui, Key::Enter);
-    CHECK(f.more);
+    CHECK(f.more());
     key(f.ui, Key::Escape);
     key(f.ui, Key::Escape);
-    CHECK(!f.ask && f.closes == 1 && ringAround(f.ui, -4, -4));
+    CHECK(!f.ask() && f.closes == 1 && ringAround(f.ui, -4, -4));
     key(f.ui, Key::Tab);
     key(f.ui, Key::Space);
     CHECK(f.behind == 1);
@@ -176,13 +188,13 @@ static void testClose() {
     const RectCommand* hover = find(f.ui, x - 12, y - 12, 24, 24);
     CHECK(hover && hover->color == (Color{241, 243, 245, 255}));
     click(f.ui, x, y);
-    CHECK(!box(f.ui) && !f.ask && f.closes == 1);
+    CHECK(!box(f.ui) && !f.ask() && f.closes == 1);
     click(f.ui, 20, 14);
     const TextCommand* del = text(f.ui, "Delete");
     CHECK(del);
     if (del) click(f.ui, del->x + 5, del->y + 5);
     UiAccess::paint(f.ui);
-    CHECK(!f.ask && f.removed == 1 && f.closes == 2);
+    CHECK(!f.ask() && f.removed == 1 && f.closes == 1);
 }
 
 static void testNested() {
@@ -192,23 +204,23 @@ static void testNested() {
     CHECK(more);
     if (!more) return;
     click(f.ui, more->x + 5, more->y + 5);
-    CHECK(f.more && text(f.ui, "Sure?"));
+    CHECK(f.more());
     int backs = 0;
     for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) backs += r.color == (Color{0, 0, 0, 89}) && r.width == 400 ? 1 : 0;
     CHECK(backs == 2);
     const TextCommand* cancel = text(f.ui, "Cancel");
     if (cancel) click(f.ui, cancel->x + 5, cancel->y + 5);
-    CHECK(f.ask && f.more);
+    CHECK(f.ask() && f.more());
     const TextCommand* yes = text(f.ui, "Yes");
     CHECK(yes);
     if (yes) click(f.ui, yes->x + 5, yes->y + 5);
-    CHECK(f.ask && !f.more && f.closes == 0 && !text(f.ui, "Sure?"));
-    f.more = true;
+    CHECK(f.ask() && !f.more() && f.closes == 0);
+    f.ui.setVisible("sure", true);
     UiAccess::paint(f.ui);
-    f.ask = false;
+    f.ui.setVisible("ask", false);
     UiAccess::paint(f.ui);
-    CHECK(!text(f.ui, "Sure?") && !text(f.ui, "Cancel") && f.closes == 1);
-    f.ask = true;
+    CHECK(!text(f.ui, "Sure?") && !text(f.ui, "Cancel") && f.closes == 0);
+    f.ui.setVisible("ask", true);
     UiAccess::paint(f.ui);
     CHECK(text(f.ui, "Sure?"));
 }
@@ -217,7 +229,7 @@ static void testStyle() {
     Fixture f;
     CHECK(f.ui.setStyle("window{padding:0} column{gap:0} dialog{width:300px; height:200px; padding:10px; border-radius:0; background:#101010} dialog::backdrop{background:#ff0000} "
                         "dialog::title{color:#00ff00; margin:0} dialog::close{display:none} dialog::body{background:#0000ff; padding:6px}"));
-    f.ask = true;
+    f.ui.setVisible("ask", true);
     UiAccess::paint(f.ui);
     const RectCommand* b = find(f.ui, 50, 50, 300, 200);
     CHECK(b && b->color == (Color{16, 16, 16, 255}));
@@ -241,24 +253,25 @@ static void testStyle() {
 
 static void testCode() {
     Fixture f;
-    f.ask = true;
+    f.ui.setVisible("ask", true);
     CHECK(UiAccess::needsRedraw(f.ui));
     UiAccess::paint(f.ui);
     CHECK(box(f.ui) && caret(f.ui));
-    f.ask = false;
+    f.ui.setVisible("ask", false);
     CHECK(UiAccess::needsRedraw(f.ui));
     UiAccess::paint(f.ui);
-    CHECK(!box(f.ui) && f.closes == 1 && !caret(f.ui));
-    bool open = true;
+    CHECK(!box(f.ui) && f.closes == 0 && !caret(f.ui));
     Window window("start", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    ui.add(column({}, label({}, "page"), dialog(open, button("Only", [&] { open = false; }))));
+    ui.add(column({}, label({}, "page"), dialog({"only", nullptr}, nullptr, button({"button", nullptr, nullptr}, "Only", nullptr))));
+    ui.setVisible("only", true);
+    ui.onClick("button", [](Ui& self) { self.setVisible("only", false); });
     UiAccess::paint(ui);
     CHECK(text(ui, "Only") && !text(ui, "Delete"));
     key(ui, Key::Space);
-    CHECK(!open);
+    CHECK(!text(ui, "Only"));
 }
 
 static void testPopups() {
@@ -266,29 +279,27 @@ static void testPopups() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    int outer = 0;
-    int inner = 0;
-    bool open = false;
-    ui.add(column({}, combo(outer, {"alpha", "beta"}), dialog(open, "Pick", combo(inner, {"xray", "yankee"}))));
+    ui.add(column({}, dropdown({"outer", nullptr}, {"alpha", "beta"}, 0), dialog({"pick", nullptr}, "Pick", dropdown({"inner", nullptr}, {"xray", "yankee"}, 0))));
+    auto open = [&ui] { return text(ui, "Pick") != nullptr; };
     CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
     UiAccess::paint(ui);
     click(ui, 20, 14);
     CHECK(text(ui, "beta"));
-    open = true;
+    ui.setVisible("pick", true);
     UiAccess::paint(ui);
     CHECK(!text(ui, "beta") && text(ui, "xray"));
     key(ui, Key::Down);
     CHECK(text(ui, "yankee"));
     key(ui, Key::Escape);
-    CHECK(open && !text(ui, "yankee"));
+    CHECK(open() && !text(ui, "yankee"));
     key(ui, Key::Down);
     key(ui, Key::Down);
     key(ui, Key::Enter);
     UiAccess::paint(ui);
-    CHECK(inner == 1 && open && text(ui, "yankee"));
+    CHECK(ui.getIndex("inner") == 1 && open() && text(ui, "yankee"));
     key(ui, Key::Escape);
     UiAccess::paint(ui);
-    CHECK(!open && outer == 0);
+    CHECK(!open() && ui.getIndex("outer") == 0);
 }
 
 int main() {

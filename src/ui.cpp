@@ -6003,9 +6003,15 @@ NodePtr checkItem(Attrs attrs, Name label, bool checked) {
 }
 
 NodePtr dialog(Attrs attrs, Name title, NodePtr child) {
-    auto open = std::make_shared<bool>(false);
-    auto node = std::make_unique<DialogBox>(*open, std::vector<LabelPart>{[text = title.str()] { return text; }}, std::move(child), nullptr);
-    node->own = open;
+    struct Data {
+        bool open = false;
+        std::string title;
+    };
+    auto data = std::make_shared<Data>(Data{false, title.str()});
+    std::string* text = &data->title;
+    auto node = std::make_unique<DialogBox>(data->open, std::vector<LabelPart>{[text] { return *text; }}, std::move(child), nullptr);
+    node->own = data;
+    node->values.text = text;
     return done(std::move(node), attrs);
 }
 
@@ -7079,8 +7085,8 @@ void Ui::handle(const Event& e) {
                 openContext(contextOf(focused_), focused_->rect.x, focused_->rect.y + focused_->rect.height);
                 break;
             } else if (focused_ && (listOpen() ? focused_ == popup_ : !popupOpen()) && focused_->key(e, window_)) {
-                if (Node* next = focused_->focusTarget()) setFocus(next);
-                if (focused_->opensPopup() && focused_->open) popup_ = focused_;
+                if (Node* next = focused_ ? focused_->focusTarget() : nullptr) setFocus(next);
+                if (focused_ && focused_->opensPopup() && focused_->open) popup_ = focused_;
                 revealFocus();
             } else if (e.key == Key::Tab && !e.ctrl && !e.alt && !popupOpen() && focusNext(e.shift)) {
                 break;
