@@ -5293,6 +5293,8 @@ void Node::setModified(bool) {}
 
 void Node::replaceText(const std::string&) {}
 
+std::string Node::selection() const { return {}; }
+
 int Node::replaceAllText(const std::string&, const std::string&, const FindOptions&) { return 0; }
 
 bool Node::visibilityChanged() const { return visible_when && shown_visible != visible_when(); }
@@ -7609,6 +7611,10 @@ void TextArea::replace(const std::string& text) const {
 }
 
 int TextArea::replaceAll(const std::string& find, const std::string& with, FindOptions options) const { return node() ? node()->replaceAllText(find, with, options) : 0; }
+
+std::string Input::selectedText() const { return node() ? node()->selection() : std::string(); }
+
+std::string TextArea::selectedText() const { return node() ? node()->selection() : std::string(); }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 

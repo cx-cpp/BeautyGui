@@ -215,6 +215,7 @@ public:
     void setModified(bool modified) const;
     void replace(const std::string& text) const;
     int replaceAll(const std::string& find, const std::string& with, FindOptions options = {}) const;
+    std::string selectedText() const;
     static const char* kind() { return "input"; }
     static bool accepts(const detail::Node& node);
 };
@@ -239,6 +240,7 @@ public:
     void setModified(bool modified) const;
     void replace(const std::string& text) const;
     int replaceAll(const std::string& find, const std::string& with, FindOptions options = {}) const;
+    std::string selectedText() const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -498,6 +500,7 @@ public:
     virtual bool findText(const std::string& text, const FindOptions& options);
     virtual void setModified(bool modified);
     virtual void replaceText(const std::string& text);
+    virtual std::string selection() const;
     virtual int replaceAllText(const std::string& find, const std::string& with, const FindOptions& options);
     bool visibilityChanged() const;
     virtual void setShortcut(const std::string& keys);

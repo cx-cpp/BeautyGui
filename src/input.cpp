@@ -291,6 +291,11 @@ protected:
         return true;
     }
 
+    std::string selection() const override {
+        if (value_ != known_) return {};
+        return value_.substr(low(), high() - low());
+    }
+
     void replaceText(const std::string& text) override {
         refresh();
         std::string clean_text = clean(text);
