@@ -126,11 +126,12 @@ std::string number(float v) {
 class Icon : public Node {
 public:
     explicit Icon(std::string source) : source_(std::move(source)) {
-        bool file = source_.find_first_of("./\\") != std::string::npos;
-        if (!file) {
-            if (const char* svg = builtinIcon(source_)) {
+        constexpr std::string_view prefix = "icons.";
+        if (source_.compare(0, prefix.size(), prefix) == 0) {
+            std::string name = source_.substr(prefix.size());
+            if (const char* svg = builtinIcon(name)) {
                 svg_ = svg;
-                names.push_back(source_);
+                names.push_back(name);
             } else {
                 error_ = "Unknown icon: " + source_ + "\n";
             }

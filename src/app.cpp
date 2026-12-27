@@ -76,7 +76,7 @@ bool App::useStyle(const std::string& path, bool watch) {
     for (const auto& entry : entries_)
         if (!entry->ui->closed_) {
             applyStyle(*entry->ui);
-            ok = ok && entry->ui->styleError().empty();
+            ok = ok && entry->ui->style_error_.empty();
         }
     return ok;
 }
@@ -88,7 +88,7 @@ bool App::watchStyle(const std::string& path) { return useStyle(path, true); }
 const std::string& App::styleError() const {
     for (const auto& entry : entries_)
         if (!entry->ui->closed_ && !style_path_.empty()) {
-            style_error_ = entry->ui->styleError();
+            style_error_ = entry->ui->style_error_;
             break;
         }
     return style_error_;
