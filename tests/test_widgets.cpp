@@ -904,6 +904,109 @@ static void testFind() {
     CHECK(!empty.find("a"));
 }
 
+static void testModified() {
+    Window window{"modified", 600, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    int changes = 0;
+    auto box = textarea("").onChange([&] { ++changes; });
+    std::string bound = "start";
+    ui.add(column(box, textarea("", bound).id("bound")));
+    CHECK(!box.modified());
+    box.setText("hello");
+    CHECK(!box.modified());
+    clickText(ui, "hello");
+    press(ui, Key::End);
+    typeText(ui, "x");
+    CHECK(box.modified());
+    press(ui, Key::Backspace);
+    CHECK(box.text() == "hello" && !box.modified());
+    typeText(ui, "y");
+    CHECK(box.modified());
+    box.undo();
+    CHECK(box.text() == "hello" && !box.modified());
+    box.redo();
+    CHECK(box.modified());
+    int before = changes;
+    box.setModified(false);
+    CHECK(!box.modified() && changes == before);
+    box.undo();
+    CHECK(box.modified());
+    box.redo();
+    CHECK(!box.modified());
+    box.setModified(true);
+    CHECK(box.modified());
+    box.setText("other");
+    CHECK(!box.modified() && changes == before + 2);
+    auto other = ui.find<TextArea>("bound");
+    CHECK(!other.modified());
+    bound = "changed";
+    CHECK(!other.modified());
+    other.selectAll();
+    other.erase();
+    CHECK(other.modified());
+    auto line = input("");
+    ui.add(line);
+    line.setText("abc");
+    line.selectAll();
+    line.cut();
+    CHECK(line.modified());
+    line.paste();
+    CHECK(!line.modified());
+    TextArea empty;
+    empty.setModified(true);
+    CHECK(!empty.modified());
+}
+
+static void testOwnedDialog() {
+    App app;
+    std::vector<Ui*> opened;
+    int closes = 0;
+    app.add(Component(
+        [&closes] {
+            return column(
+                button("Show").id("show"),
+                dialog("Find", label("Find what"), [&closes] { ++closes; }).id("find-dialog")
+            );
+        },
+        [&opened](Ui& ui) {
+            auto box = ui.find<Dialog>("find-dialog");
+            ui.on("show", [box] { box.open(); });
+            opened.push_back(&ui);
+        }
+    ));
+    Ui& first = app.open("dialog-a", 600, 400);
+    CHECK(first.openNew() && opened.size() == 2);
+    Ui& second = *opened.back();
+    first.setFont(font, 16);
+    second.setFont(font, 16);
+    auto a = first.find<Dialog>("find-dialog");
+    auto b = second.find<Dialog>("find-dialog");
+    CHECK(a && b && !a.isOpen() && !findText(first, "Find what"));
+    clickText(first, "Show");
+    CHECK(a.isOpen() && !b.isOpen() && findText(first, "Find what") && !findText(second, "Find what"));
+    press(first, Key::Escape);
+    CHECK(!a.isOpen() && !findText(first, "Find what") && closes == 1);
+    a.open();
+    CHECK(findText(first, "Find what"));
+    a.close();
+    CHECK(!a.isOpen() && !findText(first, "Find what"));
+    b.open();
+    CHECK(b.isOpen() && findText(second, "Find what") && !a.isOpen());
+    bool flag = false;
+    first.add(dialog(flag, "Bound", label("Bound body")).id("bound-dialog"));
+    auto bound = first.find<Dialog>("bound-dialog");
+    bound.open();
+    CHECK(flag && findText(first, "Bound body"));
+    CHECK(!first.find<Dialog>("show") && !first.find<Check>("find-dialog"));
+    Dialog none;
+    none.open();
+    CHECK(!none.isOpen());
+    first.every(5, [&] { app.quit(); });
+    app.run();
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -927,6 +1030,8 @@ int main() {
     testEditCommands();
     testEditState();
     testFind();
+    testModified();
+    testOwnedDialog();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

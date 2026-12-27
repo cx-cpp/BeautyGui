@@ -109,6 +109,7 @@ public:
     TextBox(std::string hint, std::string& value, std::function<void()> on_change)
         : hint_(std::move(hint)), value_(value), known_(value), on_change_(std::move(on_change)) {
         parts = {&caret_, &select_};
+        saved_ = value;
         view_.cursor = view_.anchor = value.size();
         shown_ = view_;
         shown_value_ = value;
@@ -328,7 +329,14 @@ protected:
 
     unsigned editState() const override {
         if (value_ != known_) return 0;
-        return (low() != high() ? 1u : 0u) | (undo_.empty() ? 0u : 2u) | (redo_.empty() ? 0u : 4u);
+        bool modified = forced_modified_ || value_.size() != saved_.size() || value_ != saved_;
+        return (low() != high() ? 1u : 0u) | (undo_.empty() ? 0u : 2u) | (redo_.empty() ? 0u : 4u) | (modified ? 8u : 0u);
+    }
+
+    void setModified(bool modified) override {
+        refresh();
+        forced_modified_ = modified;
+        if (!modified) saved_ = value_;
     }
 
     bool command(Key key, bool shift) {
@@ -362,6 +370,8 @@ protected:
         if (value_ == known_) return;
         bool at_end = view_.cursor == known_.size();
         known_ = value_;
+        saved_ = value_;
+        forced_modified_ = false;
         ++edits_;
         undo_.clear();
         redo_.clear();
@@ -462,6 +472,8 @@ protected:
     std::string hint_;
     std::string& value_;
     std::string known_;
+    std::string saved_;
+    bool forced_modified_ = false;
     std::string shown_value_;
     View view_;
     View shown_;

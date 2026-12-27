@@ -205,6 +205,8 @@ public:
     bool canRedo() const;
     void erase() const;
     bool find(const std::string& text, FindOptions options = {}) const;
+    bool modified() const;
+    void setModified(bool modified) const;
     static const char* kind() { return "input"; }
     static bool accepts(const detail::Node& node);
 };
@@ -225,6 +227,8 @@ public:
     bool canRedo() const;
     void erase() const;
     bool find(const std::string& text, FindOptions options = {}) const;
+    bool modified() const;
+    void setModified(bool modified) const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -292,6 +296,16 @@ public:
     void setData(int index, std::string data) const;
     TabBar pages(const std::string& name) const;
     static const char* kind() { return "tabbar"; }
+    static bool accepts(const detail::Node& node);
+};
+
+class Dialog : public Handle<Dialog> {
+public:
+    using Handle::Handle;
+    void open() const;
+    void close() const;
+    bool isOpen() const;
+    static const char* kind() { return "dialog"; }
     static bool accepts(const detail::Node& node);
 };
 
@@ -458,6 +472,7 @@ public:
     virtual bool editCommand(Key key);
     virtual unsigned editState() const;
     virtual bool findText(const std::string& text, const FindOptions& options);
+    virtual void setModified(bool modified);
     virtual void setShortcut(const std::string& keys);
     virtual std::string shortcutError() const;
     static void chain(std::function<void()>& slot, std::function<void()> callback);
@@ -837,7 +852,26 @@ NodePtr pages(int& value, std::vector<T>& items, Make make) {
 
 namespace detail {
 NodePtr makeDialog(bool& open, std::vector<LabelPart> title, NodePtr content, std::function<void()> on_close);
+Dialog makeOwnedDialog(std::vector<LabelPart> title, NodePtr content, std::function<void()> on_close);
 }  // namespace detail
+
+template <class... Args>
+    requires(sizeof...(Args) >= 1 && !std::is_same_v<std::remove_cvref_t<std::tuple_element_t<0, std::tuple<Args...>>>, bool>)
+Dialog dialog(Args&&... args) {
+    constexpr std::size_t count = sizeof...(Args);
+    using Last = std::remove_cvref_t<std::tuple_element_t<count - 1, std::tuple<Args...>>>;
+    constexpr bool callback = !detail::is_widget<Last>;
+    static_assert(!callback || count >= 2, "dialog() takes a title, a widget and an optional function");
+    constexpr std::size_t body = callback ? (count >= 2 ? count - 2 : 0) : count - 1;
+    static_assert(detail::is_widget<std::tuple_element_t<body, std::tuple<Args...>>>, "dialog() takes a title, a widget and an optional function");
+    auto all = std::forward_as_tuple(std::forward<Args>(args)...);
+    std::vector<LabelPart> title;
+    title.reserve(body);
+    [&]<std::size_t... I>(std::index_sequence<I...>) { (title.push_back(detail::labelPart(std::get<I>(std::move(all)))), ...); }(std::make_index_sequence<body>{});
+    std::function<void()> on_close;
+    if constexpr (callback) on_close = std::function<void()>(std::get<count - 1>(std::move(all)));
+    return detail::makeOwnedDialog(std::move(title), NodePtr(std::move(std::get<body>(all))), std::move(on_close));
+}
 
 template <class... Args>
     requires(sizeof...(Args) >= 1)
