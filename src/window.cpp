@@ -35,6 +35,7 @@ struct DialogRequest {
     std::function<void(std::vector<std::string>)> done;
     std::vector<std::string> result;
     SDL_WindowID window = 0;
+    bool save = false;
 };
 
 Uint32 dialogEvent() {
@@ -51,10 +52,12 @@ Uint32 postEvent() {
 
 bool isPost(const SDL_Event& s) { return s.type == postEvent() && s.user.code == kPostCode; }
 
-void SDLCALL dialogDone(void* data, const char* const* files, int) {
+void SDLCALL dialogDone(void* data, const char* const* files, int filter) {
     auto* request = static_cast<DialogRequest*>(data);
     if (files)
         for (const char* const* f = files; *f; ++f) request->result.emplace_back(*f);
+    if (request->save && request->result.size() == 1 && filter >= 0 && filter < static_cast<int>(request->patterns.size()))
+        request->result.front() = detail::saveName(request->result.front(), request->patterns[static_cast<std::size_t>(filter)]);
     SDL_Event e{};
     e.type = dialogEvent();
     e.user.data1 = request;
@@ -311,7 +314,7 @@ Window::Window(const char* title, int width, int height, const WindowOptions& o,
     impl_->video = true;
     impl_->borderless = o.borderless;
 
-    SDL_WindowFlags flags = 0;
+    SDL_WindowFlags flags = SDL_WINDOW_HIDDEN;
     if (o.resizable) flags |= SDL_WINDOW_RESIZABLE;
     if (o.high_dpi) flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (o.fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
@@ -386,6 +389,10 @@ void Window::toggleMaximize() {
         SDL_RestoreWindow(impl_->window);
     else
         SDL_MaximizeWindow(impl_->window);
+}
+
+void Window::hide() {
+    if (impl_->window) SDL_HideWindow(impl_->window);
 }
 
 void Window::setFrame(FrameTest test) {
@@ -595,11 +602,20 @@ std::string Window::clipboard() const {
     return out;
 }
 
+std::string detail::saveName(const std::string& path, const std::string& pattern) {
+    std::string extension = pattern.substr(0, pattern.find(';'));
+    std::size_t slash = path.find_last_of("/\\");
+    std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    if (name.empty() || extension.empty() || extension.find('*') != std::string::npos || name.find('.', 1) != std::string::npos) return path;
+    return path + "." + extension;
+}
+
 void Window::showFileDialog(FileDialog kind, const std::vector<FileFilter>& filters, const std::string& location, std::function<void(std::vector<std::string>)> done) {
     auto* request = new DialogRequest;
     request->done = std::move(done);
     request->location = location;
     request->window = id();
+    request->save = kind == FileDialog::Save;
     for (const FileFilter& f : filters) {
         request->names.push_back(f.name.empty() ? f.pattern : f.name);
         request->patterns.push_back(cleanPattern(f.pattern));

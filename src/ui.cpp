@@ -5711,7 +5711,10 @@ Ui::~Ui() {
         std::lock_guard<std::mutex> lock(mail_.box_->mutex);
         mail_.box_->alive = false;
     }
-    if (title_) window_.setFrame(nullptr);
+    if (title_) {
+        window_.hide();
+        window_.setFrame(nullptr);
+    }
     window_.setFrameLook({});
 }
 
