@@ -1007,6 +1007,42 @@ static void testOwnedDialog() {
     app.run();
 }
 
+static bool hasRect(Ui& ui, Color c) {
+    ui.paint();
+    for (const RectCommand& r : ui.drawList().rects())
+        if (!r.is_shadow && r.color == c) return true;
+    return false;
+}
+
+static void testBlurSelection() {
+    Window window{"blur", 600, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    auto box = textarea("");
+    auto line = input("");
+    ui.add(column(box, line));
+    const Color gray{229, 231, 235, 255};
+    const Color blue{207, 220, 253, 255};
+    box.setText("hello world");
+    line.setText("other");
+    CHECK(!hasRect(ui, gray) && !hasRect(ui, blue));
+    CHECK(box.find("world"));
+    CHECK(hasRect(ui, gray) && !hasRect(ui, blue));
+    clickText(ui, "hello world");
+    press(ui, Key::A, true);
+    CHECK(hasRect(ui, blue) && !hasRect(ui, gray));
+    clickText(ui, "other");
+    CHECK(hasRect(ui, gray) && !hasRect(ui, blue));
+    press(ui, Key::A, true);
+    CHECK(hasRect(ui, gray) && hasRect(ui, blue));
+    CHECK(ui.setStyle("textarea::selection { background: #00ff00; } textarea:focus::selection { background: #ff0000; }"));
+    CHECK(hasRect(ui, Color{0, 255, 0, 255}) && !hasRect(ui, Color{255, 0, 0, 255}));
+    clickText(ui, "hello world");
+    press(ui, Key::A, true);
+    CHECK(hasRect(ui, Color{255, 0, 0, 255}) && !hasRect(ui, Color{0, 255, 0, 255}) && hasRect(ui, gray));
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1032,6 +1068,7 @@ int main() {
     testFind();
     testModified();
     testOwnedDialog();
+    testBlurSelection();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;
