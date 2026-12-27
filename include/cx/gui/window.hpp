@@ -32,6 +32,7 @@ struct FileFilter {
 
 namespace detail {
 enum class FileDialog { Open, OpenMany, Save, Folder };
+std::string saveName(const std::string& path, const std::string& pattern);
 }  // namespace detail
 
 struct Size {
@@ -77,6 +78,7 @@ private:
     enum class FramePart { Content, Title, TopLeft, Top, TopRight, Right, BottomRight, Bottom, BottomLeft, Left };
     using FrameTest = std::function<FramePart(float x, float y)>;
     void setFrame(FrameTest test);
+    void hide();
     enum class Corners { System, Square, Small, Round };
     struct FrameLook {
         Corners corners = Corners::System;

@@ -791,7 +791,10 @@ Color Renderer::pixel(int x, int y) const {
 }
 
 void Renderer::show() {
-    if (impl_->renderer) SDL_RenderPresent(impl_->renderer);
+    if (!impl_->renderer) return;
+    SDL_RenderPresent(impl_->renderer);
+    SDL_Window* window = SDL_GetRenderWindow(impl_->renderer);
+    if (window && (SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN)) SDL_ShowWindow(window);
 }
 
 }  // namespace cx::gui

@@ -42,6 +42,14 @@ int main() {
             ui.handle(e);
         }
     CHECK(calls == 4 && one.empty() && many.empty() && exposes >= 4);
+    CHECK(saveName("C:\\docs\\memo", "txt") == "C:\\docs\\memo.txt");
+    CHECK(saveName("C:\\docs\\memo", "txt;md") == "C:\\docs\\memo.txt");
+    CHECK(saveName("/home/a/memo", "*") == "/home/a/memo");
+    CHECK(saveName("C:\\docs\\memo.txt", "txt") == "C:\\docs\\memo.txt");
+    CHECK(saveName("C:\\docs\\memo.md", "txt") == "C:\\docs\\memo.md");
+    CHECK(saveName("C:\\my.docs\\memo", "txt") == "C:\\my.docs\\memo.txt");
+    CHECK(saveName("/home/a/.bashrc", "txt") == "/home/a/.bashrc.txt");
+    CHECK(saveName("", "txt").empty());
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

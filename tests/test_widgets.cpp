@@ -24,6 +24,7 @@ namespace cx::gui {
 struct FrameProbe {
     using Part = Window::FramePart;
     static Part at(Ui& ui, float x, float y) { return ui.framePart(x, y); }
+    static SDL_Window* native(Window& window) { return static_cast<SDL_Window*>(window.nativeHandle()); }
 };
 }  // namespace cx::gui
 
@@ -573,6 +574,27 @@ static void testLinkedPages() {
     app.run();
 }
 
+static void testShownAfterFirstFrame() {
+    Window window{"shown", 300, 200};
+    SDL_Window* native = FrameProbe::native(window);
+    CHECK(native && (SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
+    Renderer renderer{window};
+    {
+        Ui ui{window, renderer};
+        ui.setFont(font, 16);
+        ui.setTitleBar(titleBar(label("Title")));
+        CHECK(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN);
+        ui.paint();
+        CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
+    }
+    CHECK(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN);
+    Ui plain{window, renderer};
+    plain.setFont(font, 16);
+    plain.add(label("Body"));
+    plain.paint();
+    CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -590,6 +612,7 @@ int main() {
     testAppSettings();
     testOwnedTabBar();
     testLinkedPages();
+    testShownAfterFirstFrame();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;
