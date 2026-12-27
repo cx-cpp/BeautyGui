@@ -71,8 +71,8 @@ static void testToast() {
     double now = 0;
     UiAccess::setClock(ui, [&] { return now; });
     int presses = 0;
-    int count = 3;
-    ui.add(column({}, button("Under", [&] { ++presses; })));
+    ui.add(column({}, button({"under", nullptr, nullptr}, "Under", nullptr)));
+    ui.onClick("under", [&presses](Ui&) { ++presses; });
     CHECK(ui.setStyle("window{padding:0} button{width:400px;height:300px}"));
     UiAccess::paint(ui);
     CHECK(!UiAccess::needsRedraw(ui));
@@ -80,8 +80,7 @@ static void testToast() {
     CHECK(UiAccess::needsRedraw(ui));
     auto saved = text(ui, "Saved");
     CHECK(saved && saved->x > 300 && saved->y > 240 && saved->color == (Color{255, 255, 255, 255}));
-    ui.toast("Left ", count, " files", std::chrono::seconds(5));
-    count = 9;
+    ui.toast("Left 3 files", 5000);
     auto left = text(ui, "Left 3 files");
     saved = text(ui, "Saved");
     CHECK(left && saved && saved->y < left->y);
@@ -105,7 +104,7 @@ static void testToast() {
     CHECK(!text(ui, "Click me") && presses == 0);
     click(ui, 10, 10);
     CHECK(presses == 1);
-    for (int i = 0; i < 7; ++i) ui.toast("N", i);
+    for (int i = 0; i < 7; ++i) ui.toast("N" + std::to_string(i));
     CHECK(!text(ui, "N0") && !text(ui, "N1") && text(ui, "N2") && text(ui, "N6"));
     CHECK(ui.setStyle("window{padding:0} button{width:400px;height:300px} toasts { padding: 0; gap: 0; } toast { background: #ff0000; color: #00ff00; max-width: none; }"));
     auto six = text(ui, "N6");

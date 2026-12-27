@@ -35,8 +35,7 @@ static void testRow() {
 }
 
 static void testRowInColumn() {
-    bool flag = false;
-    NodePtr root = column({}, row({}, button({}, "A", nullptr), button({}, "B", nullptr)), checkbox("C", flag));
+    NodePtr root = column({}, row({}, button({}, "A", nullptr), button({}, "B", nullptr)), checkbox({}, "C", false));
     lay(*root);
     CHECK(is(*root, 8, 8, 328, 28 + 8 + 28));
     CHECK(is(*root->children[0], 8, 8, 328, 28));
@@ -130,7 +129,11 @@ static void testClicks() {
     int b = 0;
     int c = 0;
     int d = 0;
-    ui.add(column({}, row({}, button("A", [&] { ++a; }), button("B", [&] { ++b; }), button("C", [&] { ++c; })), button("D", [&] { ++d; })));
+    ui.add(column({}, row({}, button({"a", nullptr, nullptr}, "A", nullptr), button({"b", nullptr, nullptr}, "B", nullptr), button({"c", nullptr, nullptr}, "C", nullptr)), button({"d", nullptr, nullptr}, "D", nullptr)));
+    ui.onClick("a", [&a](Ui&) { ++a; });
+    ui.onClick("b", [&b](Ui&) { ++b; });
+    ui.onClick("c", [&c](Ui&) { ++c; });
+    ui.onClick("d", [&d](Ui&) { ++d; });
     UiAccess::paint(ui);
     CHECK(UiAccess::drawList(ui).rects().size() == 8);
 
@@ -160,8 +163,7 @@ static void testPaintOrder() {
     Window window("layout", 600, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    bool flag = true;
-    ui.add(row({}, button({}, "A", nullptr), column({}, button({}, "B", nullptr), checkbox("C", flag))));
+    ui.add(row({}, button({}, "A", nullptr), column({}, button({}, "B", nullptr), checkbox({}, "C", true))));
     UiAccess::paint(ui);
     const auto& r = UiAccess::drawList(ui).rects();
     CHECK(r.size() == 7);

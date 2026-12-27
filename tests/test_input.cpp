@@ -198,10 +198,10 @@ static void testClipboard() {
     f.click(100);
     f.key(Key::Home);
     f.key(Key::C, true);
-    CHECK(f.window.getClipboard() == "before");
+    CHECK(f.window.clipboard() == "before");
     f.key(Key::Right, true, true);
     f.key(Key::C, true);
-    CHECK(f.window.getClipboard() == "copy ");
+    CHECK(f.window.clipboard() == "copy ");
     f.key(Key::X, true);
     CHECK(f.name == "me");
     f.key(Key::End);
