@@ -14,7 +14,10 @@
 #include <windows.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -223,6 +226,209 @@ static SystemFont findSystemFont() {
 const SystemFont& systemFont() {
     static const SystemFont found = findSystemFont();
     return found;
+}
+
+namespace {
+
+struct Reader {
+    std::ifstream file;
+
+    bool read(std::uint64_t at, std::size_t size, std::vector<unsigned char>& out) {
+        out.assign(size, 0);
+        file.clear();
+        file.seekg(static_cast<std::streamoff>(at));
+        file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size));
+        return static_cast<std::size_t>(file.gcount()) == size;
+    }
+};
+
+std::uint32_t big(const std::vector<unsigned char>& b, std::size_t at, int bytes) {
+    std::uint32_t value = 0;
+    for (int i = 0; i < bytes; ++i) value = (value << 8) | b[at + static_cast<std::size_t>(i)];
+    return value;
+}
+
+void appendUtf8(std::string& out, std::uint32_t c) {
+    if (c < 0x80) {
+        out += static_cast<char>(c);
+    } else if (c < 0x800) {
+        out += static_cast<char>(0xC0 | (c >> 6));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+        out += static_cast<char>(0xE0 | (c >> 12));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (c >> 18));
+        out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    }
+}
+
+std::string decodeName(const std::vector<unsigned char>& b, std::size_t at, std::size_t length, bool wide) {
+    std::string out;
+    if (!wide) {
+        for (std::size_t i = 0; i < length; ++i)
+            if (b[at + i] < 0x80) out += static_cast<char>(b[at + i]);
+        return out;
+    }
+    for (std::size_t i = 0; i + 1 < length; i += 2) {
+        std::uint32_t c = big(b, at + i, 2);
+        if (c >= 0xD800 && c < 0xDC00 && i + 3 < length) {
+            std::uint32_t low = big(b, at + i + 2, 2);
+            if (low >= 0xDC00 && low < 0xE000) {
+                c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+                i += 2;
+            }
+        }
+        appendUtf8(out, c);
+    }
+    return out;
+}
+
+bool readNames(Reader& reader, std::uint64_t at, std::string& family, std::string& style) {
+    std::vector<unsigned char> head;
+    if (!reader.read(at, 12, head)) return false;
+    std::uint32_t tables = big(head, 4, 2);
+    std::vector<unsigned char> records;
+    if (tables == 0 || tables > 512 || !reader.read(at + 12, tables * 16, records)) return false;
+    for (std::uint32_t t = 0; t < tables; ++t) {
+        std::size_t r = t * 16;
+        if (big(records, r, 4) != 0x6E616D65) continue;
+        std::uint32_t offset = big(records, r + 8, 4);
+        std::uint32_t length = big(records, r + 12, 4);
+        std::vector<unsigned char> name;
+        if (length < 6 || length > (1u << 20) || !reader.read(offset, length, name)) return false;
+        std::uint32_t count = big(name, 2, 2);
+        std::uint32_t strings = big(name, 4, 2);
+        int family_score = 0;
+        int style_score = 0;
+        for (std::uint32_t i = 0; i < count && 6 + i * 12 + 12 <= length; ++i) {
+            std::size_t n = 6 + i * 12;
+            std::uint32_t platform = big(name, n, 2);
+            std::uint32_t encoding = big(name, n + 2, 2);
+            std::uint32_t language = big(name, n + 4, 2);
+            std::uint32_t id = big(name, n + 6, 2);
+            std::uint32_t size = big(name, n + 8, 2);
+            std::uint32_t from = strings + big(name, n + 10, 2);
+            if ((id != 1 && id != 2) || from + size > length) continue;
+            int score = platform == 3 && (encoding == 1 || encoding == 10) ? (language == 0x409 ? 3 : 2) : platform == 1 && encoding == 0 && language == 0 ? 1 : 0;
+            int& best = id == 1 ? family_score : style_score;
+            if (score <= best) continue;
+            std::string text = decodeName(name, from, size, platform == 3);
+            if (text.empty()) continue;
+            best = score;
+            (id == 1 ? family : style) = text;
+        }
+        return !family.empty();
+    }
+    return false;
+}
+
+bool isRegularStyle(const std::string& style) { return style == "Regular" || style == "Normal" || style == "Book" || style == "Roman" || style.empty(); }
+
+void scanFile(const fs::path& path, std::vector<FontFace>& faces, std::vector<bool>& regular) {
+    Reader reader{openFile(toText(path))};
+    if (!reader.file) return;
+    std::vector<unsigned char> head;
+    if (!reader.read(0, 12, head)) return;
+    std::vector<std::uint64_t> offsets{0};
+    if (big(head, 0, 4) == 0x74746366) {
+        std::uint32_t count = std::min<std::uint32_t>(big(head, 8, 4), 64);
+        std::vector<unsigned char> list;
+        if (!reader.read(12, count * 4, list)) return;
+        offsets.clear();
+        for (std::uint32_t i = 0; i < count; ++i) offsets.push_back(big(list, i * 4, 4));
+    }
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+        std::string family;
+        std::string style;
+        if (!readNames(reader, offsets[i], family, style)) continue;
+        bool plain = isRegularStyle(style);
+        auto same = std::find_if(faces.begin(), faces.end(), [&](const FontFace& face) { return face.family == family; });
+        if (same == faces.end()) {
+            faces.push_back(FontFace{family, toText(path), static_cast<int>(i)});
+            regular.push_back(plain);
+        } else if (plain && !regular[static_cast<std::size_t>(same - faces.begin())]) {
+            *same = FontFace{family, toText(path), static_cast<int>(i)};
+            regular[static_cast<std::size_t>(same - faces.begin())] = true;
+        }
+    }
+}
+
+std::vector<fs::path> fontFolders() {
+    auto variable = [](const char* name) {
+        const char* value = std::getenv(name);
+        return std::string(value ? value : "");
+    };
+    std::vector<fs::path> folders;
+#if defined(_WIN32)
+    std::string windows = variable("WINDIR");
+    folders.push_back(toPath(windows.empty() ? "C:/Windows" : windows) / "Fonts");
+    std::string local = variable("LOCALAPPDATA");
+    if (!local.empty()) folders.push_back(toPath(local) / "Microsoft/Windows/Fonts");
+#elif defined(__APPLE__)
+    folders = {"/System/Library/Fonts", "/Library/Fonts"};
+    std::string home = variable("HOME");
+    if (!home.empty()) folders.push_back(toPath(home) / "Library/Fonts");
+#else
+    std::string home = variable("HOME");
+    if (!home.empty()) {
+        folders.push_back(toPath(home) / ".local/share/fonts");
+        folders.push_back(toPath(home) / ".fonts");
+    }
+    folders.push_back("/usr/local/share/fonts");
+    folders.push_back("/usr/share/fonts");
+#endif
+    return folders;
+}
+
+bool isFontFile(const fs::path& path) {
+    std::string ext = toText(path.extension());
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext == ".ttf" || ext == ".otf" || ext == ".ttc";
+}
+
+std::vector<FontFace> findFaces() {
+    std::vector<fs::path> files;
+    try {
+        for (const fs::path& folder : fontFolders()) {
+            std::error_code failed;
+            fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, failed);
+            for (; !failed && it != fs::recursive_directory_iterator(); it.increment(failed))
+                if (isFontFile(it->path()) && isFile(it->path())) files.push_back(it->path());
+        }
+    } catch (const std::exception&) {
+    }
+    std::sort(files.begin(), files.end());
+    std::vector<FontFace> faces;
+    std::vector<bool> regular;
+    for (const fs::path& file : files) scanFile(file, faces, regular);
+    auto lower = [](std::string text) {
+        for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return text;
+    };
+    std::sort(faces.begin(), faces.end(), [&](const FontFace& a, const FontFace& b) { return lower(a.family) < lower(b.family); });
+    return faces;
+}
+
+}  // namespace
+
+const std::vector<FontFace>& systemFaces() {
+    static const std::vector<FontFace> faces = findFaces();
+    return faces;
+}
+
+std::string familyOf(const std::string& path) {
+    Reader reader{openFile(path)};
+    std::vector<unsigned char> head;
+    if (!reader.file || !reader.read(0, 16, head)) return "";
+    std::uint64_t at = big(head, 0, 4) == 0x74746366 ? big(head, 12, 4) : 0;
+    std::string family;
+    std::string style;
+    if (!readNames(reader, at, family, style)) return "";
+    return family;
 }
 
 FileStamp stampOf(const std::string& path) {

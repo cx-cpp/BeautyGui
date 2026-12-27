@@ -216,6 +216,10 @@ public:
     void replace(const std::string& text) const;
     int replaceAll(const std::string& find, const std::string& with, FindOptions options = {}) const;
     std::string selectedText() const;
+    void setFont(const std::string& family) const;
+    std::string font() const;
+    void setFontSize(int size) const;
+    int fontSize() const;
     static const char* kind() { return "input"; }
     static bool accepts(const detail::Node& node);
 };
@@ -248,6 +252,10 @@ public:
     void setWrap(bool on) const;
     bool wraps() const;
     void setZoom(int percent) const;
+    void setFont(const std::string& family) const;
+    std::string font() const;
+    void setFontSize(int size) const;
+    int fontSize() const;
     int zoom() const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
@@ -515,6 +523,11 @@ public:
     virtual int caretLine() const;
     virtual int caretColumn() const;
     virtual void setZoomPercent(int percent);
+    virtual void setFontFamily(const std::string& family);
+    virtual std::string fontFamily() const;
+    virtual void setFontPixels(int size);
+    virtual int fontPixels() const;
+    virtual std::string fontError() const;
     virtual int zoomPercent() const;
     virtual void setWrapping(bool on);
     virtual int wrapping() const;
@@ -1160,6 +1173,7 @@ public:
     const std::string& styleError() const;
     const std::string& iconError() const;
     const std::string& shortcutError() const;
+    const std::string& fontError() const;
     void every(int milliseconds, std::function<void()> function);
     void run();
 
@@ -1326,6 +1340,7 @@ private:
     std::string style_error_;
     mutable std::string icon_error_;
     mutable std::string shortcut_error_;
+    mutable std::string font_error_;
     bool dirty_ = true;
     bool closed_ = false;
 };

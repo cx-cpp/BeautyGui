@@ -1510,6 +1510,60 @@ static void testCtrlWheel() {
     }
 }
 
+static void testFonts() {
+    std::vector<std::string> families = systemFonts();
+    CHECK(!families.empty());
+    CHECK(std::find(families.begin(), families.end(), "DejaVu Sans Mono") != families.end());
+    CHECK(std::find(families.begin(), families.end(), "DejaVu Sans") != families.end());
+    for (std::size_t i = 1; i < families.size(); ++i) CHECK(families[i - 1] != families[i]);
+    Window window{"fonts", 500, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    auto box = textarea("", 4);
+    auto name = input("Name");
+    ui.add(column(box, name));
+    box.setText("mono text");
+    name.setText("field");
+    CHECK(box.fontSize() == 16 && name.fontSize() == 16);
+    CHECK(box.font() == "DejaVu Sans");
+    const Font* before = textsWith(ui, "mono text")[0]->font;
+    box.setFont("DejaVu Sans Mono");
+    CHECK(box.font() == "DejaVu Sans Mono" && ui.fontError().empty());
+    ui.paint();
+    auto t = textsWith(ui, "mono text");
+    CHECK(t.size() == 1 && t[0]->font != before && t[0]->font && t[0]->font->ok());
+    CHECK(textsWith(ui, "field")[0]->font == before);
+    box.setFont("No Such Font");
+    CHECK(box.font() == "DejaVu Sans Mono" && ui.fontError() == "unknown font 'No Such Font'\n");
+    ui.paint();
+    CHECK(textsWith(ui, "mono text")[0]->font == t[0]->font);
+    box.setFont("DejaVu Sans Mono");
+    CHECK(ui.fontError().empty());
+    box.setFontSize(20);
+    ui.paint();
+    CHECK(box.fontSize() == 20 && textsWith(ui, "mono text")[0]->size == 20);
+    box.setZoom(150);
+    ui.paint();
+    CHECK(box.fontSize() == 20 && textsWith(ui, "mono text")[0]->size == 30);
+    CHECK(ui.setStyle("textarea { font-size: 12px; }"));
+    ui.paint();
+    CHECK(textsWith(ui, "mono text")[0]->size == 30);
+    box.setFontSize(0);
+    ui.paint();
+    CHECK(box.fontSize() == 12 && textsWith(ui, "mono text")[0]->size == 18);
+    box.setFont("");
+    ui.paint();
+    CHECK(box.font() == "DejaVu Sans" && textsWith(ui, "mono text")[0]->font == before);
+    name.setFont("DejaVu Sans Mono");
+    name.setFontSize(24);
+    ui.paint();
+    CHECK(name.font() == "DejaVu Sans Mono" && textsWith(ui, "field")[0]->size == 24 && textsWith(ui, "field")[0]->font != before);
+    TextArea empty;
+    empty.setFont("DejaVu Sans Mono");
+    CHECK(empty.font().empty() && empty.fontSize() == 0);
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1544,6 +1598,7 @@ int main() {
     testColumn();
     testZoom();
     testCtrlWheel();
+    testFonts();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

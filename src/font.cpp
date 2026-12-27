@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <iterator>
+#include <map>
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -33,7 +34,14 @@ Font::Font() : impl_(std::make_unique<Impl>()) { impl_->id = ++g_next_id; }
 
 Font::~Font() = default;
 
-bool Font::load(const std::string& path) {
+struct detail::FontAccess {
+    static bool load(Font& font, const std::string& path, int index);
+};
+
+bool Font::load(const std::string& path) { return detail::FontAccess::load(*this, path, 0); }
+
+bool detail::FontAccess::load(Font& font, const std::string& path, int index) {
+    std::unique_ptr<Font::Impl>& impl_ = font.impl_;
     impl_->loaded = false;
     impl_->error.clear();
     impl_->id = ++g_next_id;
@@ -48,7 +56,7 @@ bool Font::load(const std::string& path) {
         impl_->error = "the font file is empty: " + path;
         return false;
     }
-    int offset = stbtt_GetFontOffsetForIndex(data.data(), 0);
+    int offset = stbtt_GetFontOffsetForIndex(data.data(), index);
     if (offset < 0) {
         impl_->error = "not a font file: " + path;
         return false;
@@ -61,6 +69,30 @@ bool Font::load(const std::string& path) {
     }
     impl_->loaded = true;
     return true;
+}
+
+std::vector<std::string> systemFonts() {
+    std::vector<std::string> names;
+    for (const FontFace& face : systemFaces()) names.push_back(face.family);
+    return names;
+}
+
+std::shared_ptr<const Font> familyFont(const std::string& family) {
+    static std::map<std::string, std::shared_ptr<const Font>> loaded;
+    if (auto it = loaded.find(family); it != loaded.end()) return it->second;
+    for (const FontFace& face : systemFaces()) {
+        if (face.family != family) continue;
+        auto font = std::make_shared<Font>();
+        if (!detail::FontAccess::load(*font, face.path, face.index)) return nullptr;
+        loaded[family] = font;
+        return font;
+    }
+    return nullptr;
+}
+
+const std::string& defaultFamily() {
+    static const std::string family = systemFont().regular.empty() ? std::string() : familyOf(systemFont().regular);
+    return family;
 }
 
 bool Font::loadDefault(bool bold) {
