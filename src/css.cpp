@@ -189,7 +189,7 @@ bool pick(const std::string& s, std::initializer_list<std::pair<const char*, T>>
 const std::initializer_list<std::pair<const char*, Align>> kItems = {
     {"start", Align::Start}, {"flex-start", Align::Start}, {"center", Align::Center}, {"end", Align::End}, {"flex-end", Align::End}, {"stretch", Align::Stretch}};
 
-const char* const kTypes[] = {"window", "column", "row", "button", "checkbox", "label", "input", "scroll", "menubar", "menu", "item", "image", "titlebar", "titlebutton", "slider", "progress", "combo", "option", "textarea", "radio", "radioitem", "scrollbar", "separator", "tabs", "tabbar", "tabbutton", "tabpage", "pages", "list", "listitem", "dialog", "tooltip", "contextmenu", "spin", "toggle", "collapse", "splitter", "hsplit", "vsplit", "statusbar", "toasts", "toast", "table", "tablehead", "tablecolumn", "tablerow", "tree", "treeitem", "icon", "spacer"};
+const char* const kTypes[] = {"window", "column", "row", "button", "checkbox", "label", "input", "scroll", "menubar", "menu", "item", "image", "titlebar", "titlebutton", "slider", "progress", "combo", "option", "textarea", "radio", "radioitem", "scrollbar", "separator", "tabs", "tabbar", "tabbutton", "tabpage", "pages", "list", "listitem", "dialog", "floating", "tooltip", "contextmenu", "spin", "toggle", "collapse", "splitter", "hsplit", "vsplit", "statusbar", "toasts", "toast", "table", "tablehead", "tablecolumn", "tablerow", "tree", "treeitem", "icon", "spacer"};
 const char* const kStates[] = {"hover", "active", "focus", "disabled", "checked", "first-child", "last-child", "root", "placeholder", "expanded", "collapsed"};
 const char* const kSides[] = {"top", "right", "bottom", "left"};
 const char* const kParts[] = {"box", "dot", "mark", "label", "track", "fill", "thumb", "arrow", "caret", "selection", "shortcut", "popup", "minimize", "maximize", "close", "backdrop", "title", "body", "up", "down", "header", "handle", "indent", "dirty"};
@@ -199,7 +199,7 @@ bool hasPart(const std::string& type, const std::string& part) {
     static const std::pair<const char*, const char*> owners[] = {
         {"radio", " box dot label "},     {"checkbox", " box mark label "}, {"toggle", " track thumb label "}, {"collapse", " header arrow body "}, {"splitter", " handle "}, {"tablecolumn", " arrow handle "}, {"treeitem", " indent arrow "}, {"hsplit", " handle "}, {"vsplit", " handle "},   {"slider", " track fill thumb "},       {"progress", " track fill "},
         {"combo", " arrow popup "},       {"scrollbar", " thumb "},           {"input", " caret selection "}, {"spin", " caret selection up down "},         {"textarea", " caret selection "},
-        {"item", " shortcut arrow mark "}, {"menu", " popup arrow shortcut "}, {"titlebar", " minimize maximize close "}, {"option", " mark "}, {"dialog", " backdrop title close body "}, {"tabbutton", " close dirty "}};
+        {"item", " shortcut arrow mark "}, {"menu", " popup arrow shortcut "}, {"titlebar", " minimize maximize close "}, {"option", " mark "}, {"dialog", " backdrop title close body "}, {"floating", " backdrop body "}, {"tabbutton", " close dirty "}};
     for (const auto& [owner, list] : owners)
         if (type == owner) return std::string(list).find(" " + part + " ") != std::string::npos;
     return type.empty();
@@ -292,6 +292,7 @@ const char* const kBaseSheet =
     "dialog::close:active { background: #e3e6eb; }"
     "dialog::close:focus { outline: 2px solid accentcolor; outline-offset: 1px; }"
     "dialog.ask { min-width: 320px; max-width: 520px; }"
+    "floating { background: #ffffff; border: 1px solid #d8dce3; border-radius: 8px; padding: 6px; margin: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }"
     "dialog.ask .message { margin-bottom: 20px; }"
     "dialog.ask .buttons { justify-content: end; gap: 8px; }"
     "dialog.ask button.default { background: accentcolor; border-color: accentcolor; color: #ffffff; }"

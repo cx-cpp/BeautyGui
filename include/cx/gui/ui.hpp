@@ -309,6 +309,18 @@ public:
     static bool accepts(const detail::Node& node);
 };
 
+class Floating : public Handle<Floating> {
+public:
+    using Handle::Handle;
+    void open() const;
+    void close() const;
+    bool isOpen() const;
+    Floating at(const std::string& name, const std::string& corner) const;
+    Floating modal() const;
+    static const char* kind() { return "floating"; }
+    static bool accepts(const detail::Node& node);
+};
+
 namespace detail {
 Node* pageAt(Node* pages, int index, const char* kind, bool (*accepts)(const Node&));
 int pageIndex(Node* pages);
@@ -512,6 +524,7 @@ Check toggle(std::string label);
 Combo combo(std::vector<std::string> list, int index = 0, std::function<void()> on_change = nullptr);
 List list(std::vector<std::string> items, int rows = 6, std::function<void()> on_change = nullptr, std::function<void()> on_open = nullptr);
 TabBar tabbar(std::vector<std::string> tabs);
+Floating floating(NodePtr content);
 Pages pages(std::function<NodePtr()> make);
 
 namespace detail {
@@ -1188,6 +1201,8 @@ private:
     detail::Node* findMenuShortcut(const Event& e);
     bool inDialog(const detail::Node* node) const;
     detail::Node* dialogOf(const detail::Node* node) const;
+    detail::Node* floatOf(const detail::Node* node) const;
+    bool wheelFloats(float x, float y, float amount);
     detail::Node* tipAt(float x, float y);
     detail::Node* contextAt(float x, float y);
     detail::Node* contextOf(const detail::Node* node);
@@ -1255,6 +1270,8 @@ private:
     std::vector<detail::Node*> dialogs_;
     std::vector<detail::Node*> before_;
     std::vector<detail::Node*> all_dialogs_;
+    std::vector<detail::Node*> floats_;
+    std::vector<detail::Node*> float_before_;
     detail::Node* tip_ = nullptr;
     double tip_due_ = 0;
     bool tip_open_ = false;
