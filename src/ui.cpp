@@ -7398,6 +7398,11 @@ void TabBar::setDirty(int index, bool dirty) const {
     if (TabList::Entry* entry = tabEntry(node(), index)) entry->dirty = dirty;
 }
 
+bool TabBar::dirty(int index) const {
+    TabList::Entry* entry = tabEntry(node(), index);
+    return entry && entry->dirty;
+}
+
 std::string TabBar::data(int index) const {
     TabList::Entry* entry = tabEntry(node(), index);
     return entry ? entry->data : std::string();
