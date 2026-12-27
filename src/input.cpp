@@ -5,7 +5,9 @@
 #include <optional>
 #include <utility>
 
+#include "cx/gui/font.hpp"
 #include "cx/gui/ui.hpp"
+#include "file.hpp"
 #include "part.hpp"
 #include "style.hpp"
 #include "utf8.hpp"
@@ -135,12 +137,43 @@ public:
 
     bool hasHint() const override { return true; }
 
-    bool changed() const override { return value_ != shown_value_ || !(view_ == shown_); }
+    bool changed() const override { return value_ != shown_value_ || !(view_ == shown_) || font_version_ != shown_font_version_; }
 
     void synced() override {
         shown_ = view_;
         shown_value_ = value_;
+        shown_font_version_ = font_version_;
     }
+
+    void setFontFamily(const std::string& family) override {
+        if (family.empty()) {
+            font_face_.reset();
+            font_family_.clear();
+            font_problem_.clear();
+            ++font_version_;
+            return;
+        }
+        std::shared_ptr<const Font> face = familyFont(family);
+        if (!face) {
+            font_problem_ = "unknown font '" + family + "'\n";
+            return;
+        }
+        font_face_ = std::move(face);
+        font_family_ = family;
+        font_problem_.clear();
+        ++font_version_;
+    }
+
+    std::string fontFamily() const override { return font_face_ ? font_family_ : defaultFamily(); }
+
+    void setFontPixels(int size) override {
+        font_size_ = size > 0 ? std::min(size, 1024) : 0;
+        ++font_version_;
+    }
+
+    int fontPixels() const override { return font_size_ > 0 ? font_size_ : css_size_; }
+
+    std::string fontError() const override { return font_problem_; }
 
     void press(float x, float y, int clicks, bool shift) override {
         refresh();
@@ -523,7 +556,24 @@ protected:
     std::string shown_value_;
     View view_;
     View shown_;
+    TextStyle own(const TextStyle& style) const {
+        TextStyle out = style;
+        if (font_face_) {
+            out.font = font_face_.get();
+            out.bold_font = nullptr;
+        }
+        if (font_size_ > 0) out.size = font_size_;
+        return out;
+    }
+
     TextStyle style_;
+    int css_size_ = 16;
+    std::shared_ptr<const Font> font_face_;
+    std::string font_family_;
+    std::string font_problem_;
+    int font_size_ = 0;
+    int font_version_ = 0;
+    int shown_font_version_ = 0;
     std::function<void()> on_change_;
     void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
     bool enter_waits_ = false;
@@ -541,10 +591,12 @@ class InputBox : public TextBox {
 public:
     InputBox(std::string hint, std::string& value, std::function<void()> on_enter) : TextBox(std::move(hint), value, nullptr), on_enter_(std::move(on_enter)) {}
 
-    void measure(const TextStyle& style) override {
+    void measure(const TextStyle& base) override {
         refresh();
-        style_ = style;
-        prepareParts(style);
+        css_size_ = base.size;
+        style_ = own(base);
+        const TextStyle& style = style_;
+        prepareParts(base);
         rect.width = hasFont(style) ? kInputWidth : kWidgetWidth;
         rect.height = hasFont(style) ? textHeight(style) + padding().top + padding().bottom : kWidgetHeight;
     }
@@ -563,7 +615,8 @@ public:
         if (spare > 0) scroll_ = -spare * align();
     }
 
-    void paint(DrawList& list, const TextStyle& style) const override {
+    void paint(DrawList& list, const TextStyle& base) const override {
+        TextStyle style = own(base);
         if (!hasFont(style)) return;
 
         std::string text = display();
@@ -690,6 +743,7 @@ public:
 
     void measure(const TextStyle& style) override {
         refresh();
+        css_size_ = style.size;
         style_ = zoomed(style);
         prepareParts(style);
         bar_.prepare(style);
@@ -1004,7 +1058,8 @@ private:
 
     bool wraps() const { return wrap_override_ ? *wrap_override_ : style_.wrap; }
 
-    TextStyle zoomed(const TextStyle& style) const {
+    TextStyle zoomed(const TextStyle& base) const {
+        TextStyle style = own(base);
         TextStyle out = style;
         out.size = std::max(1, static_cast<int>(std::lround(static_cast<float>(style.size) * static_cast<float>(zoom_) / 100.f)));
         out.line_px = style.line_px * static_cast<float>(zoom_) / 100.f;

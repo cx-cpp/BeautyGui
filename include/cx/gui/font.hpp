@@ -6,6 +6,10 @@
 
 namespace cx::gui {
 
+namespace detail {
+struct FontAccess;
+}  // namespace detail
+
 class Font {
 public:
     Font();
@@ -23,6 +27,7 @@ public:
 
 private:
     friend class Renderer;
+    friend struct detail::FontAccess;
 
     struct Glyph {
         int width = 0;
@@ -40,5 +45,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+std::vector<std::string> systemFonts();
 
 }  // namespace cx::gui

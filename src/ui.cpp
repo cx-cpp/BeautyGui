@@ -5325,6 +5325,16 @@ int Node::caretColumn() const { return 0; }
 
 void Node::setZoomPercent(int) {}
 
+void Node::setFontFamily(const std::string&) {}
+
+std::string Node::fontFamily() const { return ""; }
+
+void Node::setFontPixels(int) {}
+
+int Node::fontPixels() const { return 0; }
+
+std::string Node::fontError() const { return ""; }
+
 int Node::zoomPercent() const { return 0; }
 
 bool Node::moveToLine(int) { return false; }
@@ -6221,6 +6231,18 @@ const std::string& Ui::shortcutError() const {
     for (const NodePtr* node : {&root_, &title_, &bar_, &status_})
         if (*node) collectShortcutErrors(**node, shortcut_error_);
     return shortcut_error_;
+}
+
+static void collectFontErrors(const Node& node, std::string& out) {
+    out += node.fontError();
+    for (const NodePtr& child : node.children) collectFontErrors(*child, out);
+}
+
+const std::string& Ui::fontError() const {
+    font_error_.clear();
+    for (const NodePtr* node : {&root_, &title_, &bar_, &status_})
+        if (*node) collectFontErrors(**node, font_error_);
+    return font_error_;
 }
 
 const std::string& Ui::iconError() const {
@@ -7679,6 +7701,30 @@ void TextArea::setZoom(int percent) const {
 }
 
 int TextArea::zoom() const { return node() ? node()->zoomPercent() : 0; }
+
+void TextArea::setFont(const std::string& family) const {
+    if (node()) node()->setFontFamily(family);
+}
+
+std::string TextArea::font() const { return node() ? node()->fontFamily() : ""; }
+
+void TextArea::setFontSize(int size) const {
+    if (node()) node()->setFontPixels(size);
+}
+
+int TextArea::fontSize() const { return node() ? node()->fontPixels() : 0; }
+
+void Input::setFont(const std::string& family) const {
+    if (node()) node()->setFontFamily(family);
+}
+
+std::string Input::font() const { return node() ? node()->fontFamily() : ""; }
+
+void Input::setFontSize(int size) const {
+    if (node()) node()->setFontPixels(size);
+}
+
+int Input::fontSize() const { return node() ? node()->fontPixels() : 0; }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 

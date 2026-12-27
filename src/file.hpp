@@ -1,7 +1,9 @@
 #pragma once
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace cx::gui {
 
@@ -22,6 +24,19 @@ std::string findFile(const std::string& folder, const std::string& path);
 std::ifstream openFile(const std::string& path);
 std::string fullPath(const std::string& path);
 const SystemFont& systemFont();
+
+struct FontFace {
+    std::string family;
+    std::string path;
+    int index = 0;
+};
+
+const std::vector<FontFace>& systemFaces();
+std::string familyOf(const std::string& path);
+
+class Font;
+std::shared_ptr<const Font> familyFont(const std::string& family);
+const std::string& defaultFamily();
 FileStamp stampOf(const std::string& path);
 
 }  // namespace cx::gui
