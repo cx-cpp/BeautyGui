@@ -7552,6 +7552,8 @@ void Ui::tellClosed() {
         mail_.box_->alive = false;
         dropped.swap(mail_.box_->list);
     }
+    auto states = std::move(states_);
+    states_.clear();
 }
 
 const DrawList& Ui::drawList() const { return list_; }
