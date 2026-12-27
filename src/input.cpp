@@ -250,7 +250,7 @@ protected:
         return style.color ? fade(*style.color, 0.45f) : kDisabled;
     }
 
-    bool editKey(const Event& e, Window& window) {
+    bool editKey(const Event& e) {
         if (e.ctrl) return command(e.key, e.shift);
         switch (e.key) {
             case Key::Left: move(low() != high() && !e.shift ? low() : prevPos(value_, view_.cursor), e.shift); return true;
@@ -505,7 +505,7 @@ public:
         if (std::exchange(enter_waits_, false)) on_enter_();
     }
 
-    bool key(const Event& e, Window& window) override {
+    bool key(const Event& e, Window&) override {
         refresh();
         enter_waits_ = false;
         if (!view_.compose.empty()) {
@@ -518,7 +518,7 @@ public:
             if (!e.repeat) on_enter_();
             return true;
         }
-        bool used = editKey(e, window);
+        bool used = editKey(e);
         notify();
         return used;
     }
@@ -691,10 +691,10 @@ public:
         notify();
     }
 
-    bool key(const Event& e, Window& window) override {
+    bool key(const Event& e, Window&) override {
         refresh();
         wrap();
-        bool used = handleKey(e, window);
+        bool used = handleKey(e);
         notify();
         return used;
     }
@@ -707,7 +707,7 @@ private:
         bool hard = true;
     };
 
-    bool handleKey(const Event& e, Window& window) {
+    bool handleKey(const Event& e) {
         enter_waits_ = false;
         if (!view_.compose.empty()) {
             enter_waits_ = e.key == Key::Enter && !e.repeat && !e.ctrl && !e.alt && isHangul(view_.compose);
@@ -742,7 +742,7 @@ private:
                 return true;
             default: break;
         }
-        return editKey(e, window);
+        return editKey(e);
     }
 
     void vertical(int delta, bool shift) {

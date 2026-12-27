@@ -7214,7 +7214,7 @@ struct detail::TabList {
     struct Entry {
         std::string text;
         bool dirty = false;
-        std::string data;
+        std::string data = {};
     };
     std::vector<std::shared_ptr<Entry>> entries;
     int index = 0;
