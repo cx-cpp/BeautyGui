@@ -608,6 +608,15 @@ std::string Window::clipboard() const {
     return out;
 }
 
+std::string detail::readClipboard() {
+    char* text = SDL_GetClipboardText();
+    std::string out = text ? text : "";
+    SDL_free(text);
+    return out;
+}
+
+void detail::writeClipboard(const std::string& text) { SDL_SetClipboardText(text.c_str()); }
+
 std::string detail::saveName(const std::string& path, const std::string& pattern) {
     std::string extension = pattern.substr(0, pattern.find(';'));
     std::size_t slash = path.find_last_of("/\\");

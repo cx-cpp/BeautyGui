@@ -715,6 +715,81 @@ static void testTabCloseRequest() {
     CHECK(timer_closed && asked.size() == 5);
 }
 
+static void testEditCommands() {
+    Window window{"edit", 600, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    ui.setMenuBar(menuBar(
+        menu(
+            "Edit",
+            item("Undo").id("undo"),
+            item("Redo").id("redo"),
+            item("Cut").id("cut"),
+            item("Copy").id("copy"),
+            item("Paste").id("paste"),
+            item("Select All").id("all")
+        )
+    ));
+    int changes = 0;
+    auto box = textarea("").onChange([&] { ++changes; });
+    auto line = input("");
+    ui.add(column(box, line));
+    ui.on("undo", [box] { box.undo(); });
+    ui.on("redo", [box] { box.redo(); });
+    ui.on("cut", [box] { box.cut(); });
+    ui.on("copy", [box] { box.copy(); });
+    ui.on("paste", [box] { box.paste(); });
+    ui.on("all", [box] { box.selectAll(); });
+    auto menuItem = [&](const std::string& name) {
+        clickText(ui, "Edit");
+        clickText(ui, name);
+    };
+    box.setText("hello");
+    clickText(ui, "hello");
+    press(ui, Key::End);
+    CHECK(changes == 0);
+    menuItem("Select All");
+    menuItem("Copy");
+    typeText(ui, "x");
+    CHECK(box.text() == "x" && changes == 1);
+    menuItem("Undo");
+    CHECK(box.text() == "hello" && changes == 2);
+    typeText(ui, "y");
+    CHECK(box.text() == "y");
+    menuItem("Undo");
+    menuItem("Redo");
+    CHECK(box.text() == "y" && changes == 5);
+    menuItem("Paste");
+    CHECK(box.text() == "yhello" && changes == 6);
+    menuItem("Undo");
+    CHECK(box.text() == "y");
+    menuItem("Select All");
+    menuItem("Cut");
+    CHECK(box.text().empty() && changes == 8);
+    menuItem("Paste");
+    menuItem("Paste");
+    CHECK(box.text() == "yy");
+    press(ui, Key::Z, true);
+    CHECK(box.text() == "y");
+    line.setText("abc");
+    line.selectAll();
+    line.cut();
+    CHECK(line.text().empty());
+    line.paste();
+    line.paste();
+    CHECK(line.text() == "abcabc");
+    line.undo();
+    CHECK(line.text() == "abc");
+    line.redo();
+    CHECK(line.text() == "abcabc");
+    TextArea empty;
+    empty.undo();
+    empty.paste();
+    Input none;
+    none.copy();
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -735,6 +810,7 @@ int main() {
     testShownAfterFirstFrame();
     testPageChange();
     testTabCloseRequest();
+    testEditCommands();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

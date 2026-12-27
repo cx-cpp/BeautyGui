@@ -33,6 +33,8 @@ struct FileFilter {
 namespace detail {
 enum class FileDialog { Open, OpenMany, Save, Folder };
 std::string saveName(const std::string& path, const std::string& pattern);
+std::string readClipboard();
+void writeClipboard(const std::string& text);
 }  // namespace detail
 
 struct Size {
