@@ -1182,6 +1182,33 @@ static void testReplace() {
     CHECK(findText(ui, "Replace row"));
 }
 
+static void testSelectedText() {
+    Window window{"selected", 600, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    int changes = 0;
+    auto box = textarea("").onChange([&] { ++changes; });
+    auto line = input("");
+    ui.add(column(box, line));
+    box.setText("안녕 hello");
+    CHECK(box.selectedText().empty());
+    CHECK(box.find("안녕") && box.selectedText() == "안녕");
+    box.selectAll();
+    CHECK(box.selectedText() == "안녕 hello" && changes == 0);
+    clickText(ui, "안녕 hello");
+    press(ui, Key::End);
+    press(ui, Key::Left, true, true);
+    CHECK(box.selectedText() == "hello");
+    box.setText("other");
+    CHECK(box.selectedText().empty());
+    line.setText("abc");
+    line.selectAll();
+    CHECK(line.selectedText() == "abc");
+    TextArea empty;
+    CHECK(empty.selectedText().empty());
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1210,6 +1237,7 @@ int main() {
     testBlurSelection();
     testFloating();
     testReplace();
+    testSelectedText();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;
