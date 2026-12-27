@@ -241,6 +241,9 @@ public:
     void replace(const std::string& text) const;
     int replaceAll(const std::string& find, const std::string& with, FindOptions options = {}) const;
     std::string selectedText() const;
+    int lineCount() const;
+    int line() const;
+    bool goToLine(int n) const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -501,6 +504,9 @@ public:
     virtual void setModified(bool modified);
     virtual void replaceText(const std::string& text);
     virtual std::string selection() const;
+    virtual int textLines() const;
+    virtual int caretLine() const;
+    virtual bool moveToLine(int n);
     virtual int replaceAllText(const std::string& find, const std::string& with, const FindOptions& options);
     bool visibilityChanged() const;
     virtual void setShortcut(const std::string& keys);

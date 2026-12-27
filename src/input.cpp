@@ -791,6 +791,22 @@ public:
         notify();
     }
 
+    int textLines() const override { return static_cast<int>(std::count(value_.begin(), value_.end(), '\n')) + 1; }
+
+    int caretLine() const override {
+        std::size_t at = std::min(view_.cursor, value_.size());
+        return static_cast<int>(std::count(value_.begin(), value_.begin() + static_cast<std::ptrdiff_t>(at), '\n')) + 1;
+    }
+
+    bool moveToLine(int n) override {
+        refresh();
+        if (n < 1 || n > textLines()) return false;
+        std::size_t pos = 0;
+        for (int k = 1; k < n; ++k) pos = value_.find('\n', pos) + 1;
+        move(pos, false);
+        return true;
+    }
+
     bool key(const Event& e, Window&) override {
         refresh();
         wrap();
