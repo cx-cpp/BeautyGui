@@ -67,25 +67,25 @@ static void testCollapse() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    bool open = true;
-    bool flag = false;
-    bool never = false;
-    int count = 3;
     int presses = 0;
-    ui.add(column({}, collapse("General", column({}, checkbox("Auto", flag), button("Inner", [&] { ++presses; })), open), collapse("More (", count, ")", button("Hidden", [&] { ++presses; })),
-                  enabled(never, collapse("Off", label({}, "Gone"))), button("After", [&] { ++presses; })));
+    ui.add(column({}, collapse({"general", nullptr}, "General", true, column({}, checkbox({}, "Auto", false), button({"inner", nullptr, nullptr}, "Inner", nullptr))),
+                  collapse({"more", nullptr}, "More (3)", false, button({"hidden", nullptr, nullptr}, "Hidden", nullptr)), collapse({"off", nullptr}, "Off", false, label({}, "Gone")),
+                  button({"after", nullptr, nullptr}, "After", nullptr)));
+    for (const char* id : {"inner", "hidden", "after"}) ui.onClick(id, [&presses](Ui&) { ++presses; });
+    ui.setEnabled("off", false);
+    auto open = [&ui] { return ui.getChecked("general"); };
     CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
     CHECK(text(ui, "Auto") && text(ui, "More (3)") && !text(ui, "Hidden"));
     float after = text(ui, "After")->y;
     auto head = text(ui, "General");
     click(ui, head->x, head->y + 4);
-    CHECK(!open && !text(ui, "Auto") && text(ui, "After")->y < after);
+    CHECK(!open() && !text(ui, "Auto") && text(ui, "After")->y < after);
     key(ui, Key::Space);
-    CHECK(open && text(ui, "Auto"));
+    CHECK(open() && text(ui, "Auto"));
     key(ui, Key::Left);
-    CHECK(!open);
+    CHECK(!open());
     key(ui, Key::Right);
-    CHECK(open);
+    CHECK(open());
     key(ui, Key::Tab);
     key(ui, Key::Tab);
     key(ui, Key::Tab);
@@ -95,7 +95,7 @@ static void testCollapse() {
     head = text(ui, "More (3)");
     click(ui, head->x, head->y + 4);
     CHECK(text(ui, "Hidden"));
-    count = 5;
+    ui.change("more", "More (5)");
     CHECK(UiAccess::needsRedraw(ui) && text(ui, "More (5)"));
     head = text(ui, "Off");
     click(ui, head->x, head->y + 4);
@@ -110,7 +110,7 @@ static void testStyle() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.add(column({}, collapse("Head", label({}, "Body"))));
+    ui.add(column({}, collapse({}, "Head", false, label({}, "Body"))));
     CHECK(ui.setStyle("window{padding:0} collapse::header { background: #ff0000; padding: 10px; } collapse::arrow { display: none; } collapse:checked::body { background: #00ff00; padding: 20px; } collapse:checked::header { background: #0000ff; }"));
     auto head = text(ui, "Head");
     CHECK(head && head->x == 10);

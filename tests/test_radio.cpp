@@ -239,10 +239,10 @@ static void testWidget() {
     bool pressed = false;
     bool off = false;
     ui.add(column({}, 
-        radio(value, 1, column({}, label({}, "")).style("box")),
-        radio(value, 2, column({}, button("in", [&] { pressed = true; })).style("box"), [&] { ++changes; }),
+        radio(value, 1, column({nullptr, "box"}, label({}, ""))),
+        radio(value, 2, column({nullptr, "box"}, button("in", [&] { pressed = true; })), [&] { ++changes; }),
         radio("Text", value, 3),
-        enabled(off, radio(value, 4, column({}, label({}, "")).style("box")))
+        enabled(off, radio(value, 4, column({nullptr, "box"}, label({}, ""))))
     ));
     ui.setStyle("window { padding: 0; } column { gap: 0; } .box { width: 100px; height: 30px; } radioitem { padding: 5px; border-radius: 0; } radioitem:checked { background: #ff0000; } radioitem:hover { background: #00ff00; }");
     CHECK(ui.getError().empty());

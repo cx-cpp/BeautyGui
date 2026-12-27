@@ -1364,7 +1364,7 @@ NodePtr detail::makeSpin(const Attrs& attrs, double min, double max, double valu
     double* at = number.get();
     auto get = [at] { return *at; };
     auto set = [at, integral](double next) { *at = integral ? std::round(next) : next; };
-    NodePtr node = std::make_unique<SpinBox>(get, set, [min] { return min; }, [max] { return max; }, 1, integral, nullptr);
+    NodePtr node = std::make_unique<SpinBox>(get, set, [min] { return min; }, [max] { return max; }, integral ? 1 : 0.1, integral, nullptr);
     node->values.get_number = get;
     node->values.set_number = set;
     node->own = number;

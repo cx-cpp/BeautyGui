@@ -149,7 +149,7 @@ static void testSpacer() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     ui.setStyle("window { padding: 0; } row { gap: 0; } .main { flex: 1; }");
-    ui.add(column({}, row({}, label({}, "L"), spacer(), label({}, "R")), spacer(), label({}, "Bottom")).style("main"));
+    ui.add(column({nullptr, "main"}, row({}, label({}, "L"), spacer(), label({}, "R")), spacer(), label({}, "Bottom")));
     UiAccess::paint(ui);
     const TextCommand* r = text(ui, "R");
     const TextCommand* bottom = text(ui, "Bottom");

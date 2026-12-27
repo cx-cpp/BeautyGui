@@ -67,17 +67,17 @@ static void testStatus() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    int line = 3;
     int presses = 0;
     int inside = 0;
-    bool ask = false;
-    ui.add(column({}, button("Body", [&] { ++inside; }), dialog(ask, "Ask", label({}, "Sure?"))));
-    ui.add(statusBar({}, "Line ", line, label({}, "UTF-8"), button("Bell", [&] { ++presses; })));
+    ui.add(column({}, button({"body", nullptr, nullptr}, "Body", nullptr), dialog({"ask", nullptr}, "Ask", label({}, "Sure?"))));
+    ui.add(statusBar({"status", nullptr}, label({"line", nullptr}, "Line 3"), label({}, "UTF-8"), button({"bell", nullptr, nullptr}, "Bell", nullptr)));
+    ui.onClick("body", [&inside](Ui&) { ++inside; });
+    ui.onClick("bell", [&presses](Ui&) { ++presses; });
     CHECK(ui.setStyle("window{padding:0}"));
     auto status = text(ui, "Line 3");
     CHECK(status && status->y > 260 && status->size == 13);
     CHECK(text(ui, "UTF-8") && text(ui, "UTF-8")->x > status->x);
-    line = 42;
+    ui.change("line", "Line 42");
     CHECK(UiAccess::needsRedraw(ui) && text(ui, "Line 42"));
     auto bell = text(ui, "Bell");
     click(ui, bell->x + 2, bell->y + 4);
@@ -89,11 +89,11 @@ static void testStatus() {
     key(ui, Key::Tab);
     key(ui, Key::Space);
     CHECK(inside == 1);
-    ask = true;
+    ui.setVisible("ask", true);
     UiAccess::paint(ui);
     click(ui, bell->x + 2, bell->y + 4);
     CHECK(presses == 2);
-    ask = false;
+    ui.setVisible("ask", false);
     UiAccess::paint(ui);
     CHECK(ui.setStyle("window{padding:0} statusbar { background: #ff0000; padding: 10px; } statusbar label { color: #00ff00; }"));
     status = text(ui, "Line 42");
@@ -101,7 +101,7 @@ static void testStatus() {
     bool red = false;
     for (const RectCommand& r : UiAccess::drawList(ui).rects()) red = red || (r.color == (Color{255, 0, 0, 255}) && r.width == 400);
     CHECK(red);
-    ui.add(nullptr);
+    ui.setVisible("status", false);
     CHECK(!text(ui, "Line 42"));
 }
 

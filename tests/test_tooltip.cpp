@@ -209,7 +209,7 @@ static void testStyle() {
     double now = 0;
     UiAccess::setClock(ui, [&] { return now; });
     ui.setFont(font, 16);
-    ui.add(column({}, row({}, tooltip("one two three four", button({}, "A", nullptr)), button({}, "B", nullptr)), style("help", row({}, tooltip("Help", button({}, "C", nullptr)))),
+    ui.add(column({}, row({}, tooltip("one two three four", button({}, "A", nullptr)), button({}, "B", nullptr)), row({nullptr, "help"}, tooltip("Help", button({}, "C", nullptr))),
                   style("hidden", tooltip("Gone", button({}, "D", nullptr)))));
     CHECK(ui.setStyle("window{padding:0} column{gap:0} row{gap:0} tooltip{show-delay:0ms; background:#ff0000; max-width:60px; padding:2px; border-radius:0; box-shadow:none} "
                       ".help tooltip{background:#00ff00} tooltip.hidden{display:none} row > button{color:#0000ff} button:first-child{border-color:#ff00ff}"));

@@ -79,17 +79,19 @@ struct Fixture {
     Window window{"tree", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    int picked = -1;
     int changes = 0;
     int opens = 0;
     std::vector<TreeNode> items = {{"src", {{"main"}, {"lib", {{"deep"}}}}, true}, {"docs", {{"guide", {}, false, 50}}}, {"readme"}};
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column({}, tree(picked, items, 6, [this] { ++changes; }, [this] { ++opens; })));
+        ui.add(column({}, tree({"tree", nullptr}, items, -1)));
+        ui.onChange("tree", [this](Ui&) { ++changes; });
+        ui.onOpen("tree", [this](Ui&, int) { ++opens; });
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
         UiAccess::paint(ui);
     }
+    int picked() { return ui.getIndex("tree"); }
 };
 
 static void testTree() {
@@ -98,40 +100,39 @@ static void testTree() {
     CHECK(text(f.ui, "main")->x > text(f.ui, "src")->x + 10);
     auto lib = text(f.ui, "lib");
     click(f.ui, lib->x + 2, lib->y + 4);
-    CHECK(f.picked == 2 && f.changes == 1 && !f.items[0].children[1].open);
+    CHECK(f.picked() == 2 && f.changes == 1 && !text(f.ui, "deep"));
     click(f.ui, lib->x - 12, lib->y + 4);
-    CHECK(f.items[0].children[1].open && text(f.ui, "deep") && f.picked == 2);
+    CHECK(text(f.ui, "deep") && f.picked() == 2);
     key(f.ui, Key::Down);
-    CHECK(f.picked == 3);
+    CHECK(f.picked() == 3);
     key(f.ui, Key::Left);
-    CHECK(f.picked == 2);
+    CHECK(f.picked() == 2);
     key(f.ui, Key::Left);
-    CHECK(!f.items[0].children[1].open && !text(f.ui, "deep"));
+    CHECK(!text(f.ui, "deep"));
     key(f.ui, Key::Right);
     key(f.ui, Key::Right);
-    CHECK(f.picked == 3);
+    CHECK(f.picked() == 3);
     key(f.ui, Key::Home);
     key(f.ui, Key::Left);
-    CHECK(!f.items[0].open && !text(f.ui, "main") && f.picked == 0);
+    CHECK(!text(f.ui, "main") && f.picked() == 0);
     key(f.ui, Key::Down);
     key(f.ui, Key::Right);
     key(f.ui, Key::Down);
-    CHECK(f.picked == 50 && text(f.ui, "guide"));
+    CHECK(f.picked() == 50 && text(f.ui, "guide"));
     key(f.ui, Key::Enter);
     CHECK(f.opens == 1);
     key(f.ui, Key::Up);
     key(f.ui, Key::Left);
     auto docs = text(f.ui, "docs");
     twice(f.ui, docs->x + 2, docs->y + 4);
-    CHECK(f.items[1].open && f.opens == 2);
+    CHECK(text(f.ui, "guide") && f.opens == 2);
     key(f.ui, Key::R);
-    CHECK(f.picked == 6);
+    CHECK(f.picked() == 6);
     f.items.push_back({"extra"});
+    f.ui.change("tree", f.items);
     CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "extra"));
     key(f.ui, Key::End);
-    CHECK(f.picked == 7);
-    f.items[0].open = true;
-    CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "main"));
+    CHECK(f.picked() == 7);
 }
 
 static void testStyle() {

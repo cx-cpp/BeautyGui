@@ -5820,10 +5820,16 @@ NodePtr spacer() { return std::make_unique<Spacer>(); }
 NodePtr separator() { return std::make_unique<Separator>(); }
 
 NodePtr collapse(Attrs attrs, Name label, bool open, NodePtr child) {
-    auto flag = std::make_shared<bool>(open);
-    auto node = std::make_unique<Collapse>(nullptr, std::vector<LabelPart>{[text = label.str()] { return text; }}, std::move(child), flag.get());
-    node->own = flag;
-    node->values.flag = flag.get();
+    struct Data {
+        bool open;
+        std::string title;
+    };
+    auto data = std::make_shared<Data>(Data{open, label.str()});
+    std::string* title = &data->title;
+    auto node = std::make_unique<Collapse>(nullptr, std::vector<LabelPart>{[title] { return *title; }}, std::move(child), &data->open);
+    node->own = data;
+    node->values.flag = &data->open;
+    node->values.text = title;
     return done(std::move(node), attrs);
 }
 
@@ -8020,6 +8026,7 @@ void Ui::change(const std::string& id, const std::string& text) {
         problem("'" + id + "' (" + std::string(node->type()) + ") has no text to change");
         return;
     }
+    if (*node->values.text == text) return;
     *node->values.text = text;
     dirty_ = true;
 }
@@ -8033,6 +8040,7 @@ void Ui::change(const std::string& id, bool checked) {
         problem("'" + id + "' (" + std::string(node->type()) + ") has no checked state to change");
         return;
     }
+    if (*node->values.flag == checked) return;
     *node->values.flag = checked;
     dirty_ = true;
 }
@@ -8041,9 +8049,12 @@ void Ui::change(const std::string& id, int index) {
     Node* node = lookup(id);
     if (!node) return;
     if (node->values.index) {
+        if (*node->values.index == index) return;
         *node->values.index = index;
     } else if (node->values.set_number) {
+        double before = node->values.get_number();
         node->values.set_number(index);
+        if (node->values.get_number() == before) return;
     } else {
         problem("'" + id + "' (" + std::string(node->type()) + ") has no index or number to change");
         return;
@@ -8058,7 +8069,9 @@ void Ui::change(const std::string& id, double number) {
         problem("'" + id + "' (" + std::string(node->type()) + ") has no number to change");
         return;
     }
+    double before = node->values.get_number();
     node->values.set_number(number);
+    if (node->values.get_number() == before) return;
     dirty_ = true;
 }
 

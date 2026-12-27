@@ -75,8 +75,8 @@ static void clickText(Ui& ui, const std::string& s) {
 static NodePtr menuPart() {
     return menuBar({}, 
         menu({}, "File",
-             item({}, "Save", nullptr).id("save").shortcut("Ctrl+S"),
-             item({}, "Open", nullptr).id("open")),
+             item({"save", nullptr}, "Save", nullptr).shortcut("Ctrl+S"),
+             item({"open", nullptr}, "Open", nullptr)),
         menu({}, "View", check("Word wrap", true).id("word-wrap")));
 }
 
@@ -84,14 +84,14 @@ static NodePtr bodyPart() {
     return column({}, 
         textarea("Type here").id("editor"),
         input("Name").id("name"),
-        combo({"Small", "Large"}, 1).id("size"),
-        list({"a", "b", "c"}).id("pick"),
+        combo({"size", "Large"}, 1),
+        list({"pick", "b", "c"}),
         slider(0, 100, 50).id("volume"),
         spin(0.0, 1.0, 0.5, 0.1).id("ratio"),
         checkbox("Bold").id("bold"),
         toggle("Dark", true).id("dark"),
-        button({}, "Go", nullptr).id("go"),
-        button({}, "Styled", nullptr).style("#styled"));
+        button({"go", nullptr}, "Go", nullptr),
+        button({nullptr, "#styled"}, "Styled", nullptr));
 }
 
 static void testOwnedValues() {
@@ -203,7 +203,7 @@ static void testDuplicateIds() {
     Window window("dupe", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    ui.add(column({}, button({}, "A", nullptr).id("x"), button({}, "B", nullptr).id("x")));
+    ui.add(column({}, button({"x", nullptr}, "A", nullptr), button({"x", nullptr}, "B", nullptr)));
     CHECK(ui.getError().find("the id 'x' is used by 2 widgets") != std::string::npos);
     CHECK(!ui.find("x"));
 }
@@ -262,7 +262,7 @@ static void testItemsOn() {
     ui.setFont(font, 16);
     std::vector<std::string> recent{"a.txt", "R&D.txt"};
     std::vector<std::string> picked;
-    ui.add(menuBar({}, menu({}, "File", menu({}, "Recent", items(recent).id("recent")), item({}, "Quit", nullptr).id("quit"))));
+    ui.add(menuBar({}, menu({}, "File", menu({}, "Recent", items(recent).id("recent")), item({"quit", nullptr}, "Quit", nullptr))));
     ui.on("recent", [&](const std::string& path) { picked.push_back(path); });
     ui.on("recent", [&](const std::string& path) { picked.push_back("again " + path); });
     ui.on("quit", [&](const std::string&) { picked.push_back("never"); });
@@ -315,8 +315,8 @@ static Component testMenubar(std::vector<std::string>& ran) {
         [] {
             return menuBar({}, 
                 menu({}, "File",
-                     item({}, "New Window", nullptr).id("new-window"),
-                     item({}, "Close", nullptr).id("close"))
+                     item({"new-window", nullptr}, "New Window", nullptr),
+                     item({"close", nullptr}, "Close", nullptr))
             );
         },
         [&ran](Ui& ui) {
@@ -334,7 +334,7 @@ static void testComponents() {
         Ui& first = app.open("parts-a", 300, 200);
         app.add(testMenubar(ran));
         app.add(Component([] { return statusBar({}, "Ready"); }));
-        app.add(Component([] { return label({}, "Body").id("body"); }));
+        app.add(Component([] { return label({"body", nullptr}, "Body"); }));
         CHECK(ran.size() == 1);
         CHECK(first.find("new-window") && first.find("body"));
         CHECK(first.openNew());
@@ -348,7 +348,7 @@ static void testComponents() {
         App app;
         int built = 0;
         app.add(Component(
-            [] { return menuBar({}, menu({}, "File", item({}, "Close", nullptr).id("close"))); },
+            [] { return menuBar({}, menu({}, "File", item({"close", nullptr}, "Close", nullptr))); },
             [&built](Ui& ui) {
                 ++built;
                 int count = 0;
@@ -408,7 +408,7 @@ static Component titlePart() {
         [] {
             return titleBar({}, 
                 icon("file"),
-                tabbar({"Untitled"}).id("tabs"),
+                tabbar({"tabs", nullptr}),
                 button(icon("plus")).id("new-tab")
             );
         },
@@ -515,7 +515,7 @@ static void testLinkedPages() {
         [] {
             return titleBar({}, 
                 tabbar({"Untitled"}).pages("documents").id("tabs"),
-                button({}, "New", nullptr).id("new-tab")
+                button({"new-tab", nullptr}, "New", nullptr)
             );
         },
         [](Ui& ui) {
@@ -664,7 +664,7 @@ static void testTabCloseRequest() {
     App app;
     app.add(Component([] {
         return titleBar({}, 
-            tabbar({"one", "two", "three"}).id("tabs")
+            tabbar({"tabs", "two", "three"})
         );
     }));
     Ui& ui = app.open("close-request", 600, 300);
@@ -692,7 +692,7 @@ static void testTabCloseRequest() {
     tabs.add("five");
     tabs.setDirty(1, true);
     allow = false;
-    ui.add(button({}, "Close four", nullptr).id("close-four"));
+    ui.add(button({"close-four", nullptr}, "Close four", nullptr));
     ui.on("close-four", [tabs] { tabs.close(1); });
     clickText(ui, "Close four");
     CHECK(asked.size() == 3 && asked[2] == 1 && tabs.size() == 3 && tabs.text(1) == "four" && tabs.dirty(1) && closed.size() == 1);
@@ -724,12 +724,12 @@ static void testEditCommands() {
     ui.add(menuBar({}, 
         menu(
             "Edit",
-            item({}, "Undo", nullptr).id("undo"),
-            item({}, "Redo", nullptr).id("redo"),
-            item({}, "Cut", nullptr).id("cut"),
-            item({}, "Copy", nullptr).id("copy"),
-            item({}, "Paste", nullptr).id("paste"),
-            item({}, "Select All", nullptr).id("all")
+            item({"undo", nullptr}, "Undo", nullptr),
+            item({"redo", nullptr}, "Redo", nullptr),
+            item({"cut", nullptr}, "Cut", nullptr),
+            item({"copy", nullptr}, "Copy", nullptr),
+            item({"paste", nullptr}, "Paste", nullptr),
+            item({"all", nullptr}, "Select All", nullptr)
         )
     ));
     int changes = 0;
@@ -799,8 +799,8 @@ static void testEditState() {
     ui.add(menuBar({}, 
         menu(
             "Edit",
-            item({}, "Erase", nullptr).id("erase").shortcut("F5"),
-            item({}, "Back", nullptr).id("back").shortcut("F6").enabled(false)
+            item({"erase", nullptr}, "Erase", nullptr).shortcut("F5"),
+            item({"back", nullptr}, "Back", nullptr).shortcut("F6").enabled(false)
         )
     ));
     int changes = 0;
@@ -967,7 +967,7 @@ static void testOwnedDialog() {
     app.add(Component(
         [&closes] {
             return column({}, 
-                button({}, "Show", nullptr).id("show"),
+                button({"show", nullptr}, "Show", nullptr),
                 dialog("Find", label({}, "Find what"), [&closes] { ++closes; }).id("find-dialog")
             );
         },
@@ -1057,7 +1057,7 @@ static void testFloating() {
         floating(
             row({}, 
                 input("Find").id("find-text"),
-                button({}, "Down", nullptr).id("down")
+                button({"down", nullptr}, "Down", nullptr)
             )
         ).at("doc", "top right").id("bar"),
         floating(input("Name").id("modal-text")).modal().id("modal")
@@ -1127,7 +1127,7 @@ static void testReplace() {
         box,
         row({}, 
             label({}, "Replace row"),
-            button({}, "Hidden button", nullptr).id("hidden-button")
+            button({"hidden-button", nullptr}, "Hidden button", nullptr)
         ).visible([&show_row] { return show_row; }).id("replace-row"),
         line,
         label({}, "Last")
