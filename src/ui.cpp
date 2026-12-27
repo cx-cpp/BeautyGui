@@ -4426,7 +4426,26 @@ public:
         shown_title_ = titleText();
     }
 
-    const char* type() const override { return "dialog"; }
+    const char* type() const override { return floating_ ? "floating" : "dialog"; }
+
+    void makeFloating() { floating_ = true; }
+
+    bool floating() const { return floating_; }
+
+    void setModal(bool modal) { modal_ = modal; }
+
+    bool modal() const { return !floating_ || modal_; }
+
+    void setAnchor(std::string name, std::string corner) {
+        anchor_ = std::move(name);
+        corner_ = std::move(corner);
+    }
+
+    const std::string& anchor() const { return anchor_; }
+
+    const std::string& corner() const { return corner_; }
+
+    void setAnchorRect(const Rect& rect) { anchor_rect_ = rect; }
 
     bool isOpen() const { return open_ && isEnabled(); }
 
@@ -4440,10 +4459,10 @@ public:
         if (on_close_) on_close_();
     }
 
-    Node* closeButton() { return close_.shown() && !close_.disabled ? &close_ : nullptr; }
+    Node* closeButton() { return !floating_ && close_.shown() && !close_.disabled ? &close_ : nullptr; }
 
     bool owns(const Node* target) const {
-        if (target == &close_) return close_.shown();
+        if (target == &close_) return !floating_ && close_.shown();
         for (const NodePtr& child : children)
             if (reachable(*child, target)) return true;
         return false;
@@ -4477,15 +4496,18 @@ public:
     void place(float, float) override {}
 
     void layoutLayer(const Rect& area) {
-        backdrop_.at(area.x, area.y, area.width, area.height);
+        if (modal())
+            backdrop_.at(area.x, area.y, area.width, area.height);
+        else
+            backdrop_.at(0, 0, 0, 0);
         Edges pad = padding();
         Node* body = content();
         Edges tm = title_.margins();
         Edges cm = close_.margins();
         Edges bm = body_.margins();
         Edges bp = body_.padding();
-        bool titled = title_.shown();
-        bool closable = close_.shown();
+        bool titled = !floating_ && title_.shown();
+        bool closable = !floating_ && close_.shown();
         float title_w = titled ? title_.outerWidth(title_.textWidth(style_)) : 0;
         float title_h = titled ? title_.outerHeight(title_.textHeight(style_)) : 0;
         float close_w = closable ? close_.outerWidth(0) : 0;
@@ -4505,6 +4527,14 @@ public:
         float height = resolve(layout.height, area.height, tall);
         height = std::max(resolve(layout.min_height, area.height, 0), std::min(height, resolve(layout.max_height, area.height, kHugeSize)));
         rect = Rect{std::round(area.x + std::max(0.f, (area.width - width) / 2)), std::round(area.y + std::max(0.f, (area.height - height) / 2)), width, height};
+        if (floating_) {
+            const Rect& a = anchor_rect_;
+            auto margin = [&](int i) { return resolve(layout.margin[i], a.width, 0); };
+            bool right = corner_.find("right") != std::string::npos;
+            bool bottom = corner_.find("bottom") != std::string::npos;
+            rect.x = std::round(right ? a.x + a.width - width - margin(1) : a.x + margin(3));
+            rect.y = std::round(bottom ? a.y + a.height - height - margin(2) : a.y + margin(0));
+        }
         float top = rect.y + pad.top;
         float left = rect.x + pad.left;
         float right = rect.x + rect.width - pad.right;
@@ -4526,17 +4556,19 @@ public:
     void paintLayer(DrawList& list, const TextStyle& start) const {
         TextStyle own = style_;
         own.animation = start.animation;
-        backdrop_.draw(list, own);
+        if (modal()) backdrop_.draw(list, own);
         Node::paintBox(list, own);
-        title_.draw(list, own);
-        close_.draw(list, own);
+        if (!floating_) {
+            title_.draw(list, own);
+            close_.draw(list, own);
+        }
         body_.draw(list, own);
         if (Node* body = content()) body->draw(list, own);
     }
 
     Node* hitLayer(float x, float y) {
         if (!rect.contains(x, y)) return nullptr;
-        if (close_.shown() && !close_.disabled && close_.rect.contains(x, y)) return &close_;
+        if (!floating_ && close_.shown() && !close_.disabled && close_.rect.contains(x, y)) return &close_;
         if (Node* body = content())
             if (Node* found = body->hit(x, y)) return found;
         return nullptr;
@@ -4578,6 +4610,11 @@ private:
     TextStyle style_;
     bool shown_open_ = false;
     std::string shown_title_;
+    bool floating_ = false;
+    bool modal_ = false;
+    std::string anchor_;
+    std::string corner_ = "top right";
+    Rect anchor_rect_;
 };
 
 void DialogClose::click() { owner_.dismiss(); }
@@ -5468,6 +5505,49 @@ Dialog detail::makeOwnedDialog(std::vector<LabelPart> title, NodePtr content, st
     return Dialog(linkNew(std::move(node)));
 }
 
+Floating floating(NodePtr content) {
+    auto open = std::make_shared<bool>(false);
+    auto box = std::make_unique<DialogBox>(*open, std::vector<LabelPart>{}, std::move(content), nullptr);
+    box->makeFloating();
+    NodePtr node = std::move(box);
+    node->own = open;
+    return Floating(linkNew(std::move(node)));
+}
+
+namespace {
+
+DialogBox* floatingBox(Node* node) {
+    auto* box = dynamic_cast<DialogBox*>(node);
+    return box && box->floating() ? box : nullptr;
+}
+
+}  // namespace
+
+void Floating::open() const {
+    if (DialogBox* box = floatingBox(node())) box->setOpen(true);
+}
+
+void Floating::close() const {
+    if (DialogBox* box = floatingBox(node())) box->setOpen(false);
+}
+
+bool Floating::isOpen() const {
+    DialogBox* box = floatingBox(node());
+    return box && box->flag();
+}
+
+Floating Floating::at(const std::string& name, const std::string& corner) const {
+    if (DialogBox* box = floatingBox(node())) box->setAnchor(name, corner);
+    return Floating(link_);
+}
+
+Floating Floating::modal() const {
+    if (DialogBox* box = floatingBox(node())) box->setModal(true);
+    return Floating(link_);
+}
+
+bool Floating::accepts(const Node& node) { return floatingBox(const_cast<Node*>(&node)) != nullptr; }
+
 void Dialog::open() const {
     if (node()) static_cast<DialogBox*>(node())->setOpen(true);
 }
@@ -5478,7 +5558,10 @@ void Dialog::close() const {
 
 bool Dialog::isOpen() const { return node() && static_cast<DialogBox*>(node())->flag(); }
 
-bool Dialog::accepts(const Node& node) { return dynamic_cast<const DialogBox*>(&node) != nullptr; }
+bool Dialog::accepts(const Node& node) {
+    auto* box = dynamic_cast<const DialogBox*>(&node);
+    return box && !box->floating();
+}
 
 NodePtr detail::makeTooltip(std::vector<LabelPart> text, NodePtr widget) { return std::make_unique<Tooltip>(std::move(text), std::move(widget)); }
 
@@ -6142,7 +6225,24 @@ void Ui::layout() {
         return;
     }
     Rect area{0, below_title, static_cast<float>(view.width), std::max(0.f, static_cast<float>(view.height) - below_title)};
-    for (Node* dialog : dialogs_) static_cast<DialogBox*>(dialog)->layoutLayer(area);
+    auto anchored = [&](Node* node) {
+        auto* box = static_cast<DialogBox*>(node);
+        if (!box->floating()) return;
+        Rect at = root_->rect;
+        if (!box->anchor().empty())
+            if (Node* target = findId(box->anchor(), nullptr, nullptr)) at = target->rect;
+        const std::string& corner = box->corner();
+        if (corner != "top right" && corner != "top left" && corner != "bottom right" && corner != "bottom left") idProblem("unknown corner '" + corner + "' (use top right, top left, bottom right or bottom left)");
+        box->setAnchorRect(at);
+    };
+    for (Node* panel : floats_) {
+        anchored(panel);
+        static_cast<DialogBox*>(panel)->layoutLayer(area);
+    }
+    for (Node* dialog : dialogs_) {
+        anchored(dialog);
+        static_cast<DialogBox*>(dialog)->layoutLayer(area);
+    }
     if (listOpen()) popup_->layoutOverlay(style_, view);
     placeToasts(base, view, bottom);
     if (tip_) {
@@ -6170,6 +6270,12 @@ Node* Ui::tipAt(float x, float y) {
         return nullptr;
     }
     if (bar_ && bar_->rect.contains(x, y)) return nullptr;
+    for (auto it = floats_.rbegin(); it != floats_.rend(); ++it)
+        if ((*it)->rect.contains(x, y)) {
+            for (const NodePtr& child : (*it)->children)
+                if (Node* found = findWrapper(*child, x, y, true)) return found;
+            return nullptr;
+        }
     if (status_ && !status_->layout.hidden && status_->rect.contains(x, y)) return findWrapper(*status_, x, y, true);
     return findWrapper(*root_, x, y, true);
 }
@@ -6290,6 +6396,13 @@ void Ui::forgetInside(const std::function<bool(const Node*)>& inside) {
     for (Node*& back : before_)
         if (inside(back)) back = nullptr;
     all_dialogs_.erase(std::remove_if(all_dialogs_.begin(), all_dialogs_.end(), inside), all_dialogs_.end());
+    for (std::size_t i = floats_.size(); i-- > 0;)
+        if (inside(floats_[i])) {
+            floats_.erase(floats_.begin() + static_cast<std::ptrdiff_t>(i));
+            float_before_.erase(float_before_.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    for (Node*& back : float_before_)
+        if (inside(back)) back = nullptr;
 }
 
 bool Ui::syncDialogs() {
@@ -6314,9 +6427,40 @@ bool Ui::syncDialogs() {
         dirty_ = true;
         changed = true;
     }
+    for (std::size_t i = floats_.size(); i-- > 0;) {
+        auto* panel = static_cast<DialogBox*>(floats_[i]);
+        bool alive = std::find(all.begin(), all.end(), panel) != all.end();
+        if (alive && panel->isOpen()) continue;
+        Node* back = float_before_[i];
+        bool held = focused_ && alive && panel->owns(focused_);
+        floats_.erase(floats_.begin() + static_cast<std::ptrdiff_t>(i));
+        float_before_.erase(float_before_.begin() + static_cast<std::ptrdiff_t>(i));
+        if (held) setFocus(back && (reachable(*root_, back) || inDialog(back) || floatOf(back)) ? back : nullptr);
+        if (pressed_ && alive && panel->owns(pressed_)) {
+            pressed_->pressed = false;
+            pressed_ = nullptr;
+        }
+        if (alive) panel->closed();
+        dirty_ = true;
+        changed = true;
+    }
+    for (Node* node : all) {
+        auto* panel = static_cast<DialogBox*>(node);
+        if (panel->modal() || !panel->isOpen() || std::find(floats_.begin(), floats_.end(), node) != floats_.end()) continue;
+        floats_.push_back(node);
+        float_before_.push_back(focused_);
+        std::vector<Node*> nodes;
+        for (const NodePtr& child : panel->children) collectFocusable(*child, nodes, false);
+        if (!nodes.empty()) {
+            setFocus(nodes.front());
+            nodes.front()->selectAll();
+        }
+        dirty_ = true;
+        changed = true;
+    }
     for (Node* node : all) {
         auto* dialog = static_cast<DialogBox*>(node);
-        if (!dialog->isOpen() || std::find(dialogs_.begin(), dialogs_.end(), node) != dialogs_.end()) continue;
+        if (!dialog->modal() || !dialog->isOpen() || std::find(dialogs_.begin(), dialogs_.end(), node) != dialogs_.end()) continue;
         closePopups();
         aiming_ = false;
         if (pressed_) {
@@ -6344,6 +6488,23 @@ Node* Ui::dialogOf(const Node* node) const {
 
 bool Ui::inDialog(const Node* node) const { return dialogOf(node) != nullptr; }
 
+bool Ui::wheelFloats(float x, float y, float amount) {
+    for (auto it = floats_.rbegin(); it != floats_.rend(); ++it) {
+        auto* panel = static_cast<DialogBox*>(*it);
+        if (panel->rect.contains(x, y)) {
+            panel->wheelLayer(x, y, amount);
+            return true;
+        }
+    }
+    return false;
+}
+
+Node* Ui::floatOf(const Node* node) const {
+    for (auto it = floats_.rbegin(); it != floats_.rend(); ++it)
+        if (static_cast<DialogBox*>(*it)->owns(node)) return *it;
+    return nullptr;
+}
+
 Node* Ui::pick(float x, float y) {
     if (Node* toast = toastAt(x, y)) return toast;
     if (listOpen()) {
@@ -6359,6 +6520,10 @@ Node* Ui::pick(float x, float y) {
         if (bar_->overlayContains(x, y)) return nullptr;
         if (Node* title = bar_->hit(x, y)) return title;
         if (bar_->hasOpenPopup()) return nullptr;
+    }
+    for (auto it = floats_.rbegin(); it != floats_.rend(); ++it) {
+        auto* panel = static_cast<DialogBox*>(*it);
+        if (panel->rect.contains(x, y)) return panel->hitLayer(x, y);
     }
     if (title_ && title_->rect.contains(x, y)) return title_->hit(x, y);
     if (status_ && !status_->layout.hidden && status_->rect.contains(x, y)) return status_->hit(x, y);
@@ -6415,7 +6580,7 @@ void Ui::setFocus(Node* node) {
 }
 
 void Ui::dropLostFocus() {
-    if (focused_ && !reachable(*root_, focused_) && !(title_ && reachable(*title_, focused_)) && !(status_ && reachable(*status_, focused_)) && !inDialog(focused_)) setFocus(nullptr);
+    if (focused_ && !reachable(*root_, focused_) && !(title_ && reachable(*title_, focused_)) && !(status_ && reachable(*status_, focused_)) && !inDialog(focused_) && !floatOf(focused_)) setFocus(nullptr);
 }
 
 bool Ui::focusNext(bool backwards) {
@@ -6427,6 +6592,8 @@ bool Ui::focusNext(bool backwards) {
     } else {
         if (title_) collectFocusable(*title_, nodes, true);
         collectFocusable(*root_, nodes, false);
+        for (Node* panel : floats_)
+            for (const NodePtr& child : panel->children) collectFocusable(*child, nodes, false);
         if (status_) collectFocusable(*status_, nodes, false);
     }
     if (nodes.empty()) return false;
@@ -6621,6 +6788,10 @@ void Ui::handle(const Event& e) {
                 static_cast<DialogBox*>(dialogs_.back())->dismiss();
                 layout();
                 dirty_ = true;
+            } else if (Node* panel = e.key == Key::Escape ? floatOf(focused_) : nullptr) {
+                static_cast<DialogBox*>(panel)->dismiss();
+                layout();
+                dirty_ = true;
             } else if (mnemonicKey(e)) {
                 aiming_ = false;
                 break;
@@ -6656,7 +6827,7 @@ void Ui::handle(const Event& e) {
             break;
         case EventType::MouseWheel:
             if (float amount = -e.dy * kScrollStep;
-                listOpen() ? popup_->wheel(e.x, e.y, amount) : !dialogs_.empty() ? static_cast<DialogBox*>(dialogs_.back())->wheelLayer(e.x, e.y, amount) : !popupOpen() && root_->wheel(e.x, e.y, amount)) {
+                listOpen() ? popup_->wheel(e.x, e.y, amount) : !dialogs_.empty() ? static_cast<DialogBox*>(dialogs_.back())->wheelLayer(e.x, e.y, amount) : !popupOpen() && wheelFloats(e.x, e.y, amount) ? true : !popupOpen() && root_->wheel(e.x, e.y, amount)) {
                 layout();
                 if (!pressed_) hover(e.x, e.y, false);
             }
@@ -6780,6 +6951,7 @@ void Ui::paint() {
     if (status_) status_->draw(list_, base);
     if (title_) title_->draw(list_, base);
     if (bar_) bar_->draw(list_, base);
+    for (const Node* panel : floats_) static_cast<const DialogBox*>(panel)->paintLayer(list_, start);
     for (const Node* dialog : dialogs_) static_cast<const DialogBox*>(dialog)->paintLayer(list_, start);
     if (listOpen()) {
         root_->paintOverlay(list_, start);

@@ -1043,6 +1043,76 @@ static void testBlurSelection() {
     CHECK(hasRect(ui, Color{255, 0, 0, 255}) && !hasRect(ui, Color{0, 255, 0, 255}) && hasRect(ui, gray));
 }
 
+static void testFloating() {
+    Window window{"floating", 600, 400};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    CHECK(ui.setStyle("window { padding: 0; } column { gap: 0; } textarea { flex: 1; width: 100%; }"));
+    std::string doc = "hello";
+    int closes = 0;
+    ui.add(column(
+        textarea("", doc).id("doc"),
+        floating(
+            row(
+                input("Find").id("find-text"),
+                button("Down").id("down")
+            )
+        ).at("doc", "top right").id("bar"),
+        floating(input("Name").id("modal-text")).modal().id("modal")
+    ));
+    auto bar = ui.find<Floating>("bar");
+    auto modal = ui.find<Floating>("modal");
+    auto find_text = ui.find<Input>("find-text");
+    CHECK(bar && modal && !bar.isOpen() && !findText(ui, "Down") && !ui.find<Dialog>("bar"));
+    ui.on("down", [&] { ++closes; });
+    clickText(ui, "hello");
+    press(ui, Key::End);
+    bar.open();
+    const TextCommand* down = findText(ui, "Down");
+    CHECK(bar.isOpen() && down && down->x > 450);
+    float before_x = down ? down->x : 0;
+    typeText(ui, "abc");
+    CHECK(find_text.text() == "abc" && doc == "hello");
+    clickText(ui, "hello");
+    typeText(ui, "x");
+    CHECK(doc.find('x') != std::string::npos && bar.isOpen());
+    clickText(ui, "Down");
+    CHECK(closes == 1 && bar.isOpen());
+    clickText(ui, "abc");
+    press(ui, Key::Escape);
+    CHECK(!bar.isOpen() && !findText(ui, "Down"));
+    typeText(ui, "y");
+    CHECK(doc.find('y') != std::string::npos && find_text.text() == "abc");
+    bar.open();
+    findText(ui, "Down");
+    SDL_SetWindowSize(FrameProbe::native(window), 800, 400);
+    Event resize;
+    resize.type = EventType::Resize;
+    ui.handle(resize);
+    down = findText(ui, "Down");
+    CHECK(down && down->x > before_x + 150);
+    bar.close();
+    std::string doc_before = doc;
+    modal.open();
+    CHECK(modal.isOpen() && findText(ui, "Name"));
+    clickText(ui, doc_before);
+    typeText(ui, "m");
+    CHECK(doc == doc_before && ui.find<Input>("modal-text").text() == "m");
+    press(ui, Key::Escape);
+    CHECK(!modal.isOpen());
+    typeText(ui, "z");
+    CHECK(doc != doc_before);
+    ui.add(floating(label("Lost")).at("nope", "top left").id("lost"));
+    ui.find<Floating>("lost").open();
+    const TextCommand* lost = findText(ui, "Lost");
+    CHECK(lost && lost->x < 40 && lost->y < 40);
+    CHECK(ui.idError().find("no widget has the id 'nope'") != std::string::npos);
+    Floating none;
+    none.open();
+    CHECK(!none.isOpen());
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1069,6 +1139,7 @@ int main() {
     testModified();
     testOwnedDialog();
     testBlurSelection();
+    testFloating();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;
