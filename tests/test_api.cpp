@@ -366,6 +366,40 @@ static void testIcons() {
     CHECK(error.find("close") != std::string::npos);
 }
 
+
+static void testGridAndOverflow() {
+    Fixture f;
+    f.ui.setStyle("#cells { grid-template-columns: repeat(2, 1fr); gap: 4px; width: 400px; } #scroller { height: 60px; overflow-y: auto; }");
+    std::vector<NodePtr> rows;
+    f.ui.add(column(
+        {nullptr, nullptr},
+        grid({"cells", nullptr}, label({}, "A1"), label({}, "B1"), label({}, "A2"), label({}, "B2")),
+        column({"scroller", nullptr}, label({}, "one"), label({}, "two"), label({}, "three"), label({}, "four"), label({}, "five"))
+    ));
+    const TextCommand* a1 = findText(f.ui, "A1");
+    const TextCommand* b1 = findText(f.ui, "B1");
+    const TextCommand* a2 = findText(f.ui, "A2");
+    CHECK(a1 && b1 && a2);
+    if (a1 && b1 && a2) {
+        float a1x = a1->x, a1y = a1->y, b1x = b1->x, b1y = b1->y, a2x = a2->x, a2y = a2->y;
+        CHECK(b1y == a1y && b1x > a1x + 150);
+        CHECK(a2x == a1x && a2y > a1y);
+    }
+    const TextCommand* one = findText(f.ui, "one");
+    CHECK(one);
+    if (!one) return;
+    float before = one->y;
+    cx::gui::Event e;
+    e.type = EventType::MouseWheel;
+    e.x = one->x + 2;
+    e.y = one->y + 4;
+    e.dy = -1;
+    UiAccess::handle(f.ui, e);
+    one = findText(f.ui, "one");
+    CHECK(one && one->y < before);
+    CHECK(f.ui.getError().empty());
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -381,6 +415,7 @@ int main() {
     testStateAndTooltip();
     testWindowClose();
     testIcons();
+    testGridAndOverflow();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

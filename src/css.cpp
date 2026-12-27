@@ -2,6 +2,7 @@
 #include "icon.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -303,6 +304,10 @@ const char* const kBaseSheet =
     "button:hover { background: #eceef2; }"
     "button:active { background: #e1e4e9; }"
     "button:focus { outline: 2px solid accentcolor; outline-offset: 2px; }"
+    "sidebar { background: #f6f7f9; padding: 6px; gap: 2px; }"
+    "sidebar > button { background: transparent; border-width: 0; text-align: left; }"
+    "sidebar > button:hover { background: #eceef2; }"
+    "sidebar > button:checked { background: #e3e9fd; color: accentcolor; }"
     "input, textarea, spin { background: #ffffff; border: 1px solid #c9ced6; border-radius: 6px; }"
     "input:hover, textarea:hover, spin:hover { border-color: #9aa1ac; }"
     "input:focus, textarea:focus, spin:focus { border-color: accentcolor; }"
@@ -518,6 +523,68 @@ std::function<void(Layout&)> parseProperty(const std::string& name, const std::s
         bool v = false;
         if (!pick<bool>(value, {{"nowrap", false}, {"wrap", true}}, v)) return nullptr;
         return [v](Layout& s) { s.wrap = v; };
+    }
+    if (name == "overflow" || name == "overflow-x" || name == "overflow-y") {
+        std::vector<std::string> parts = words(value);
+        if (parts.empty() || parts.size() > (name == "overflow" ? 2u : 1u)) return nullptr;
+        Overflow v[2]{};
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            if (!pick<Overflow>(parts[i], {{"visible", Overflow::Visible}, {"hidden", Overflow::Hidden}, {"clip", Overflow::Hidden}, {"auto", Overflow::Auto}, {"scroll", Overflow::Scroll}}, v[i])) return nullptr;
+        if (parts.size() == 1) v[1] = v[0];
+        if (name == "overflow-x") return [x = v[0]](Layout& s) { s.overflow_x = x; };
+        if (name == "overflow-y") return [y = v[0]](Layout& s) { s.overflow_y = y; };
+        return [x = v[0], y = v[1]](Layout& s) {
+            s.overflow_x = x;
+            s.overflow_y = y;
+        };
+    }
+    if (name == "grid-template-columns") {
+        std::vector<Track> tracks;
+        auto track = [](const std::string& word, Track& out) {
+            if (word == "auto") {
+                out = Track{};
+                return true;
+            }
+            float v = 0;
+            std::string unit;
+            std::size_t end = 0;
+            while (end < word.size() && (std::isdigit(static_cast<unsigned char>(word[end])) || word[end] == '.')) ++end;
+            if (end == 0) return false;
+            auto [ptr, error] = std::from_chars(word.data(), word.data() + end, v);
+            if (error != std::errc() || ptr != word.data() + end || v < 0) return false;
+            unit = word.substr(end);
+            if (unit == "fr") out = Track{v, Track::Unit::Fr};
+            else if (unit == "px" || (unit.empty() && v == 0)) out = Track{v, Track::Unit::Px};
+            else if (unit == "%") out = Track{v, Track::Unit::Percent};
+            else return false;
+            return true;
+        };
+        std::string text = value;
+        while (true) {
+            std::size_t at = text.find("repeat(");
+            if (at == std::string::npos) break;
+            std::size_t close = text.find(')', at);
+            if (close == std::string::npos) return nullptr;
+            std::string inside = text.substr(at + 7, close - at - 7);
+            std::size_t comma = inside.find(',');
+            if (comma == std::string::npos) return nullptr;
+            int count = 0;
+            std::string number = inside.substr(0, comma);
+            number.erase(std::remove(number.begin(), number.end(), ' '), number.end());
+            auto [ptr, error] = std::from_chars(number.data(), number.data() + number.size(), count);
+            if (error != std::errc() || ptr != number.data() + number.size() || count < 1 || count > 1000) return nullptr;
+            std::string each = inside.substr(comma + 1);
+            std::string expanded;
+            for (int i = 0; i < count; ++i) expanded += " " + each + " ";
+            text = text.substr(0, at) + expanded + text.substr(close + 1);
+        }
+        for (const std::string& word : words(text)) {
+            Track t;
+            if (!track(word, t)) return nullptr;
+            tracks.push_back(t);
+        }
+        if (tracks.empty()) return nullptr;
+        return [tracks](Layout& s) { s.columns = tracks; };
     }
     if (name == "position") {
         bool v = false;

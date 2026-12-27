@@ -23,6 +23,14 @@ struct Edges {
 enum class Align { Auto, Start, Center, End, Stretch };
 enum class Justify { Start, Center, End, Between, Around, Evenly };
 enum class Flow { Auto, Row, Column, RowReverse, ColumnReverse };
+enum class Overflow { Visible, Hidden, Auto, Scroll };
+
+struct Track {
+    enum class Unit { Auto, Px, Percent, Fr };
+
+    float value = 0;
+    Unit unit = Unit::Auto;
+};
 
 struct Layout {
     Length width;
@@ -46,6 +54,9 @@ struct Layout {
     bool wrap = false;
     bool absolute = false;
     bool hidden = false;
+    Overflow overflow_x = Overflow::Visible;
+    Overflow overflow_y = Overflow::Visible;
+    std::vector<Track> columns;
 };
 
 }  // namespace detail

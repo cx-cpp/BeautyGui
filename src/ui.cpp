@@ -1171,6 +1171,8 @@ private:
         return std::max(0.f, vertical_ ? handle_.outerHeight(0) : handle_.outerWidth(0));
     }
 
+    bool moved_ = false;
+
     Node* folded() const {
         if (!*collapsed_ || pane_ == Pane::None) return nullptr;
         return children[pane_ == Pane::First ? 0 : 1].get();
@@ -1190,6 +1192,8 @@ private:
         float low = least(*children[0]);
         float high = std::max(low, room - least(*children[1]));
         float ratio = std::isfinite(*ratio_) ? std::clamp(*ratio_, 0.f, 1.f) : 0.5f;
+        const Length& want = vertical_ ? children[0]->layout.height : children[0]->layout.width;
+        if (!moved_ && want.unit != Length::Unit::Auto && room > 0) ratio = std::clamp(children[0]->resolve(want, room, room * ratio) / room, 0.f, 1.f);
         float first = std::round(std::clamp(room * ratio, std::min(low, room), std::min(high, room)));
         return {first, std::max(0.f, room - first)};
     }
@@ -1203,6 +1207,7 @@ private:
         float high = std::max(low, room - least(*children[1]));
         first = std::clamp(first, std::min(low, room), std::min(high, room));
         *ratio_ = first / room;
+        moved_ = true;
     }
 
     void moveBy(float delta) {
@@ -2050,9 +2055,110 @@ private:
     float grab_ = 0;
 };
 
-class Grid : public Box {
+class Grid : public Node {
 public:
-    Grid() : Box("grid", true) {}
+    const char* type() const override { return "grid"; }
+
+    bool stretches() const override { return true; }
+
+    void measure(const TextStyle& style) override {
+        Node::measure(style);
+        std::vector<Node*> shown = visible();
+        std::size_t count = columnCount();
+        std::vector<float> widths(count, 0);
+        for (std::size_t i = 0; i < shown.size(); ++i) widths[i % count] = std::max(widths[i % count], shown[i]->natural_width);
+        float width = 0;
+        for (std::size_t c = 0; c < count; ++c) {
+            const Track* t = track(c);
+            width += t && t->unit == Track::Unit::Px ? t->value : widths[c];
+        }
+        Edges pad = padding();
+        rect.width = width + columnGap() * static_cast<float>(count > 0 ? count - 1 : 0) + pad.left + pad.right;
+        rect.height = rowsHeight(shown, widths) + pad.top + pad.bottom;
+    }
+
+    float heightFor(float width) override {
+        Edges pad = padding();
+        std::vector<Node*> shown = visible();
+        return rowsHeight(shown, columnWidths(width - pad.left - pad.right)) + pad.top + pad.bottom;
+    }
+
+    void place(float x, float y) override {
+        rect.x = x;
+        rect.y = y;
+        Edges pad = padding();
+        std::vector<Node*> shown = visible();
+        std::vector<float> widths = columnWidths(rect.width - pad.left - pad.right);
+        std::size_t count = widths.size();
+        float top = y + pad.top;
+        for (std::size_t start = 0; start < shown.size(); start += count) {
+            float height = 0;
+            for (std::size_t i = start; i < std::min(shown.size(), start + count); ++i) height = std::max(height, shown[i]->heightFor(widths[i - start]));
+            float left = x + pad.left;
+            for (std::size_t i = start; i < std::min(shown.size(), start + count); ++i) {
+                Node& child = *shown[i];
+                child.rect.width = widths[i - start];
+                child.rect.height = height;
+                child.place(std::round(left), std::round(top));
+                left += widths[i - start] + columnGap();
+            }
+            top += height + rowGap();
+        }
+    }
+
+private:
+    std::vector<Node*> visible() const {
+        std::vector<Node*> out;
+        for (const NodePtr& child : children)
+            if (!child->layout.hidden) out.push_back(child.get());
+        return out;
+    }
+
+    std::size_t columnCount() const { return std::max<std::size_t>(1, layout.columns.size()); }
+
+    const Track* track(std::size_t c) const { return c < layout.columns.size() ? &layout.columns[c] : nullptr; }
+
+    float columnGap() const { return std::max(0.f, resolve(layout.column_gap, -1, 0)); }
+
+    float rowGap() const { return std::max(0.f, resolve(layout.row_gap, -1, 0)); }
+
+    std::vector<float> columnWidths(float room) const {
+        std::size_t count = columnCount();
+        std::vector<float> widths(count, 0);
+        std::vector<float> natural(count, 0);
+        std::vector<Node*> shown = visible();
+        for (std::size_t i = 0; i < shown.size(); ++i) natural[i % count] = std::max(natural[i % count], shown[i]->natural_width);
+        float left = std::max(0.f, room - columnGap() * static_cast<float>(count - 1));
+        float fr = 0;
+        for (std::size_t c = 0; c < count; ++c) {
+            const Track* t = track(c);
+            if (!t || t->unit == Track::Unit::Fr) {
+                fr += t ? t->value : 1;
+                continue;
+            }
+            widths[c] = t->unit == Track::Unit::Px ? t->value : t->unit == Track::Unit::Percent ? room * t->value / 100 : natural[c];
+            left -= widths[c];
+        }
+        left = std::max(0.f, left);
+        for (std::size_t c = 0; c < count; ++c) {
+            const Track* t = track(c);
+            if (!t || t->unit == Track::Unit::Fr) widths[c] = fr > 0 ? left * (t ? t->value : 1) / fr : 0;
+        }
+        return widths;
+    }
+
+    float rowsHeight(const std::vector<Node*>& shown, const std::vector<float>& widths) const {
+        std::size_t count = widths.size();
+        float total = 0;
+        std::size_t rows = 0;
+        for (std::size_t start = 0; start < shown.size(); start += count) {
+            float height = 0;
+            for (std::size_t i = start; i < std::min(shown.size(), start + count); ++i) height = std::max(height, shown[i]->heightFor(widths[i - start]));
+            total += height;
+            ++rows;
+        }
+        return total + rowGap() * static_cast<float>(rows > 0 ? rows - 1 : 0);
+    }
 };
 
 class Root : public Box {
