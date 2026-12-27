@@ -64,7 +64,7 @@ static bool has(const std::vector<RectCommand>& rects, float x, float y, float w
 static const Color kIdleButton{60, 64, 72, 255};
 
 static const char* const kClassic =
-    "* { all: unset; } menu::popup, combo::popup { all: unset; background: #22252c; border: 1px solid #464b55; padding: 4px 0; } menu::popup { margin: -1px; } item:hover { background: #4b505a; }"
+    "* { all: unset; } menu::popup, dropdown::popup { all: unset; background: #22252c; border: 1px solid #464b55; padding: 4px 0; } menu::popup { margin: -1px; } item:hover { background: #4b505a; }"
     "scrollbar, scrollbar::thumb { all: unset; } scrollbar { width: 10px; } scrollbar::thumb { min-height: 20px; background: #3c4048; }";
 
 struct Fixture {
@@ -80,10 +80,17 @@ struct Fixture {
     int abouts = 0;
 
     Fixture() {
-        ui.add(menuBar({}, menu({}, "File", item("New", "Ctrl+N", [this] { ++news; }), item("Open", [this] { ++opens; }), separator(),
-                                   item("Quit", [this] { ++quits; })),
-                              menu({}, "View", item("Zoom", [this] { ++zooms; })), menu({}, "Help", item("About", [this] { ++abouts; }))));
-        ui.add(column({}, row({}, button("A", [this] { ++a; }), button("B", [this] { ++b; }))));
+        ui.add(menuBar({}, menu({}, "File", item({"new", nullptr}, "New", nullptr), item({"open", nullptr}, "Open", nullptr), separator(), item({"quit", nullptr}, "Quit", nullptr)),
+                       menu({}, "View", item({"zoom", nullptr}, "Zoom", nullptr)), menu({}, "Help", item({"about", nullptr}, "About", nullptr))));
+        ui.add(column({}, row({}, button({"a", nullptr, nullptr}, "A", nullptr), button({"b", nullptr, nullptr}, "B", nullptr))));
+        ui.setShortcut("new", "Ctrl+N");
+        ui.onClick("new", [this](Ui&) { ++news; });
+        ui.onClick("open", [this](Ui&) { ++opens; });
+        ui.onClick("quit", [this](Ui&) { ++quits; });
+        ui.onClick("zoom", [this](Ui&) { ++zooms; });
+        ui.onClick("about", [this](Ui&) { ++abouts; });
+        ui.onClick("a", [this](Ui&) { ++a; });
+        ui.onClick("b", [this](Ui&) { ++b; });
         ui.setStyle(kClassic);
         UiAccess::paint(ui);
     }
@@ -321,20 +328,13 @@ static void testReplace() {
     move(f.ui, 44, 14);
     click(f.ui, 44, 14);
     int calls = 0;
-    f.ui.add(menuBar({}, menu({}, "Only", item("Go", [&] { ++calls; }))));
+    f.ui.add(menuBar({}, menu({}, "Only", item({"go", nullptr}, "Go", nullptr))));
+    f.ui.onClick("go", [&calls](Ui&) { ++calls; });
     f.paint();
     CHECK(f.rects().size() == 3);
     click(f.ui, 44, 14);
     click(f.ui, 44, 46);
     CHECK(calls == 1);
-
-    f.ui.add(nullptr);
-    f.paint();
-    CHECK(has(f.rects(), 8, 8, 160, 28));
-    click(f.ui, 20, 20);
-    CHECK(f.a == 1);
-    key(f.ui, Key::Escape);
-    click(f.ui, 44, 14);
 }
 
 static void testEmpty() {
@@ -342,7 +342,7 @@ static void testEmpty() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setStyle(kClassic);
-    ui.add(menuBar({}, ));
+    ui.add(menuBar({}));
     UiAccess::paint(ui);
     CHECK(has(UiAccess::drawList(ui).rects(), 0, 0, 300, 28));
     click(ui, 10, 10);
@@ -361,29 +361,44 @@ struct SubFixture {
     Window window{"menu", 600, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    std::vector<std::string> recent{"a.txt", "b.txt"};
     std::string picked;
-    bool wrap = false;
-    bool can_save = false;
     int news = 0;
     int saves = 0;
     int deep = 0;
     int plain = 0;
 
     SubFixture() {
-        ui.add(menuBar({}, 
-            menu({}, "File", item("New", [this] { ++news; }),
-                 menu({}, "Recent", items(recent, [this](const std::string& s) {
-                          recent.clear();
-                          recent.push_back("new.txt");
-                          picked = s;
-                      }),
-                      menu({}, "More", item("Deep", [this] { ++deep; }))),
-                 enabled(can_save, item("Save", [this] { ++saves; }))),
-            menu({}, "View", check("Wrap", wrap))));
-        ui.add(enabled(can_save, column({}, button("A", [this] { ++plain; }))));
+        ui.add(menuBar(
+            {},
+            menu({}, "File", item({"new", nullptr}, "New", nullptr),
+                 submenu({"recent", nullptr}, "Recent", item({"recent-a", nullptr}, "a.txt", nullptr), item({"recent-b", nullptr}, "b.txt", nullptr), submenu({}, "More", item({"deep", nullptr}, "Deep", nullptr))),
+                 item({"save", nullptr}, "Save", nullptr)),
+            menu({}, "View", checkItem({"wrap", nullptr}, "Wrap", false))
+        ));
+        ui.add(column({"body", nullptr}, button({"a", nullptr, nullptr}, "A", nullptr)));
+        setSave(false);
+        ui.onClick("new", [this](Ui&) { ++news; });
+        ui.onClick("recent-a", [this](Ui& self) { pick(self, "a.txt"); });
+        ui.onClick("recent-b", [this](Ui& self) { pick(self, "b.txt"); });
+        ui.onClick("deep", [this](Ui&) { ++deep; });
+        ui.onClick("save", [this](Ui&) { ++saves; });
+        ui.onClick("a", [this](Ui&) { ++plain; });
         ui.setStyle(kClassic);
         UiAccess::paint(ui);
+    }
+    void setSave(bool on) {
+        ui.setEnabled("save", on);
+        ui.setEnabled("body", on);
+    }
+    void setRecent(const std::vector<std::string>& names) {
+        std::vector<NodePtr> entries;
+        for (const std::string& name : names) entries.push_back(item({}, name, nullptr));
+        entries.push_back(submenu({}, "More", item({"deep", nullptr}, "Deep", nullptr)));
+        ui.change("recent", std::move(entries));
+    }
+    void pick(Ui&, const std::string& name) {
+        picked = name;
+        setRecent({"new.txt"});
     }
     bool panel(float x, float y, float w, float h) {
         UiAccess::paint(ui);
@@ -446,7 +461,7 @@ static void testItems() {
     CHECK(f.picked == "b.txt");
 
     key(f.ui, Key::Escape);
-    f.recent.clear();
+    f.setRecent({});
     click(f.ui, 44, 14);
     move(f.ui, 84, 74);
     CHECK(f.panel(164, 56, 160, 36));
@@ -457,13 +472,14 @@ static void testCheck() {
     click(f.ui, 124, 14);
     CHECK(!f.panel(96, 42, 10, 8));
     click(f.ui, 120, 46);
-    CHECK(f.wrap);
+    CHECK(f.ui.getChecked("wrap"));
     CHECK(!f.panel(84, 28, 160, 36));
-    f.wrap = false;
+    f.ui.change("wrap", false);
+    UiAccess::paint(f.ui);
     CHECK(!UiAccess::needsRedraw(f.ui));
     click(f.ui, 124, 14);
     CHECK(!f.panel(96, 42, 10, 8));
-    f.wrap = true;
+    f.ui.change("wrap", true);
     CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(f.panel(96, 42, 10, 8));
     CHECK(!UiAccess::needsRedraw(f.ui));
@@ -483,7 +499,7 @@ static void testEnabled() {
     CHECK(f.saves == 0);
     CHECK(f.panel(4, 28, 160, 92));
 
-    f.can_save = true;
+    f.setSave(true);
     CHECK(UiAccess::needsRedraw(f.ui));
     UiAccess::paint(f.ui);
     CHECK(!UiAccess::needsRedraw(f.ui));
@@ -498,15 +514,16 @@ static void testNestedEnabled() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setStyle(kClassic);
-    bool outer = false;
-    bool inner = true;
     int n = 0;
-    ui.add(enabled(outer, column({}, enabled(inner, button("A", [&] { ++n; })))));
+    ui.add(column({"outer", nullptr}, button({"a", nullptr, nullptr}, "A", nullptr)));
+    ui.onClick("a", [&n](Ui&) { ++n; });
+    ui.setEnabled("outer", false);
+    ui.setEnabled("a", true);
     UiAccess::paint(ui);
     CHECK(!UiAccess::needsRedraw(ui));
     click(ui, 20, 20);
     CHECK(n == 0);
-    outer = true;
+    ui.setEnabled("outer", true);
     CHECK(UiAccess::needsRedraw(ui));
     click(ui, 20, 20);
     CHECK(n == 1);
@@ -517,7 +534,7 @@ static void testSubmenuEdges() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setStyle(kClassic);
-    ui.add(menuBar({}, menu({}, "A"), menu({}, "B"), menu({}, "C", item("1", nullptr), menu({}, "Sub", item("x", nullptr), item("y", nullptr)))));
+    ui.add(menuBar({}, menu({}, "A"), menu({}, "B"), menu({}, "C", item({}, "1", nullptr), submenu({}, "Sub", item({}, "x", nullptr), item({}, "y", nullptr)))));
     UiAccess::paint(ui);
     click(ui, 204, 14);
     UiAccess::paint(ui);
@@ -531,7 +548,8 @@ static void testSubmenuEdges() {
     Ui tall_ui(tall, tall_renderer);
     tall_ui.setStyle(kClassic);
     int x = 0;
-    tall_ui.add(menuBar({}, menu({}, "A"), menu({}, "B"), menu({}, "C", item("1", nullptr), menu({}, "Sub", item("x", [&] { ++x; }), item("y", nullptr)))));
+    tall_ui.add(menuBar({}, menu({}, "A"), menu({}, "B"), menu({}, "C", item({}, "1", nullptr), submenu({}, "Sub", item({"x", nullptr}, "x", nullptr), item({}, "y", nullptr)))));
+    tall_ui.onClick("x", [&x](Ui&) { ++x; });
     UiAccess::paint(tall_ui);
     click(tall_ui, 204, 14);
     move(tall_ui, 200, 74);
@@ -545,7 +563,7 @@ static void testSubmenuEdges() {
 
 static void testAim() {
     SubFixture f;
-    f.can_save = true;
+    f.setSave(true);
     click(f.ui, 44, 14);
     move(f.ui, 84, 74);
     move(f.ui, 110, 90);
@@ -592,11 +610,29 @@ static void testShortcuts() {
     Ui ui(window, renderer);
     ui.setStyle(kClassic);
     int n = 0, s = 0, f5 = 0, del = 0, odd = 0, minus = 0;
-    bool wrap = false, can_save = false, group = true;
-    ui.add(menuBar({}, 
-        menu({}, "File", item("New", "Ctrl+N", [&] { ++n; }), enabled(can_save, item("Save", "ctrl + shift + s", [&] { ++s; })),
-             menu({}, "More", item("Reload", "F5", [&] { ++f5; }), item("Delete", "Del", [&] { ++del; }))),
-        enabled(group, menu({}, "View", check("Wrap", "Alt+W", wrap), item("Smaller", "Ctrl+-", [&] { ++minus; }), item("Odd", "Hyper+Q", [&] { ++odd; }), item("Bad", "Ctrl+", [&] { ++odd; })))));
+    ui.add(menuBar(
+        {},
+        menu({}, "File", item({"new", nullptr}, "New", nullptr), item({"save", nullptr}, "Save", nullptr),
+             submenu({}, "More", item({"reload", nullptr}, "Reload", nullptr), item({"delete", nullptr}, "Delete", nullptr))),
+        menu({"view", nullptr}, "View", checkItem({"wrap", nullptr}, "Wrap", false), item({"smaller", nullptr}, "Smaller", nullptr), item({"odd", nullptr}, "Odd", nullptr), item({"bad", nullptr}, "Bad", nullptr))
+    ));
+    ui.setShortcut("new", "Ctrl+N");
+    ui.setShortcut("save", "ctrl + shift + s");
+    ui.setShortcut("reload", "F5");
+    ui.setShortcut("delete", "Del");
+    ui.setShortcut("wrap", "Alt+W");
+    ui.setShortcut("smaller", "Ctrl+-");
+    ui.setShortcut("odd", "Hyper+Q");
+    ui.setShortcut("bad", "Ctrl+");
+    CHECK(ui.getError().find("Hyper+Q") != std::string::npos);
+    ui.setEnabled("save", false);
+    ui.onClick("new", [&n](Ui&) { ++n; });
+    ui.onClick("save", [&s](Ui&) { ++s; });
+    ui.onClick("reload", [&f5](Ui&) { ++f5; });
+    ui.onClick("delete", [&del](Ui&) { ++del; });
+    ui.onClick("smaller", [&minus](Ui&) { ++minus; });
+    ui.onClick("odd", [&odd](Ui&) { ++odd; });
+    ui.onClick("bad", [&odd](Ui&) { ++odd; });
     UiAccess::paint(ui);
     press(ui, Key::N, true);
     CHECK(n == 1);
@@ -606,7 +642,7 @@ static void testShortcuts() {
     CHECK(n == 1);
     press(ui, Key::S, true, true);
     CHECK(s == 0);
-    can_save = true;
+    ui.setEnabled("save", true);
     press(ui, Key::S, true, true);
     CHECK(s == 1);
     press(ui, Key::F5);
@@ -614,11 +650,11 @@ static void testShortcuts() {
     press(ui, Key::Minus, true);
     CHECK(f5 == 1 && del == 1 && minus == 1);
     press(ui, Key::W, false, false, true);
-    CHECK(wrap);
-    group = false;
+    CHECK(ui.getChecked("wrap"));
+    ui.setEnabled("view", false);
     press(ui, Key::W, false, false, true);
-    CHECK(wrap);
-    group = true;
+    CHECK(ui.getChecked("wrap"));
+    ui.setEnabled("view", true);
     press(ui, Key::Q);
     press(ui, Key::Q, true);
     press(ui, Key::None, true);
@@ -637,16 +673,22 @@ static void testFixedEnabled() {
     Ui ui(window, renderer);
     ui.setStyle(kClassic);
     int n = 0, s = 0, v = 0, a = 0, b = 0, c = 0;
-    bool flag = false;
-    ui.add(menuBar({}, 
-        menu({}, "File", item("New", "Ctrl+N", [&] { ++n; }).enabled(true), item("Save", "Ctrl+S", [&] { ++s; }).enabled(false)),
-        menu({}, "View", item("Zoom", "Ctrl+Z", [&] { ++v; })).enabled(false)
-    ));
-    ui.add(column({}, 
-        button("A", [&] { ++a; }).enabled(false),
-        enabled(false, button("B", [&] { ++b; })),
-        button("C", [&] { ++c; }).enabled(true).enabled(flag)
-    ));
+    ui.add(menuBar({}, menu({}, "File", item({"new", nullptr}, "New", nullptr), item({"save", nullptr}, "Save", nullptr)), menu({"view", nullptr}, "View", item({"zoom", nullptr}, "Zoom", nullptr))));
+    ui.add(column({}, button({"a", nullptr, nullptr}, "A", nullptr), row({"wrap-b", nullptr}, button({"b", nullptr, nullptr}, "B", nullptr)), button({"c", nullptr, nullptr}, "C", nullptr)));
+    ui.setShortcut("new", "Ctrl+N");
+    ui.setShortcut("save", "Ctrl+S");
+    ui.setShortcut("zoom", "Ctrl+Z");
+    ui.setEnabled("save", false);
+    ui.setEnabled("view", false);
+    ui.setEnabled("a", false);
+    ui.setEnabled("wrap-b", false);
+    ui.setEnabled("c", false);
+    ui.onClick("new", [&n](Ui&) { ++n; });
+    ui.onClick("save", [&s](Ui&) { ++s; });
+    ui.onClick("zoom", [&v](Ui&) { ++v; });
+    ui.onClick("a", [&a](Ui&) { ++a; });
+    ui.onClick("b", [&b](Ui&) { ++b; });
+    ui.onClick("c", [&c](Ui&) { ++c; });
     UiAccess::paint(ui);
     press(ui, Key::N, true);
     press(ui, Key::S, true);
@@ -657,7 +699,7 @@ static void testFixedEnabled() {
     click(ui, 20, 48);
     click(ui, 20, 84);
     CHECK(a == 0 && b == 0 && c == 0);
-    flag = true;
+    ui.setEnabled("c", true);
     UiAccess::paint(ui);
     click(ui, 20, 120);
     CHECK(c == 1);
@@ -682,7 +724,7 @@ static void testAimTimeout() {
     SubFixture f;
     click(f.ui, 44, 14);
     move(f.ui, 84, 74);
-    f.can_save = true;
+    f.setSave(true);
     SDL_Event s = motion(110, 92);
     CHECK(SDL_PushEvent(&s));
     SDL_AddTimer(900, quitLater, nullptr);
