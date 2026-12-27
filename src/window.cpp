@@ -395,6 +395,12 @@ void Window::hide() {
     if (impl_->window) SDL_HideWindow(impl_->window);
 }
 
+void Window::dropFrame() {
+    if (!impl_->window) return;
+    SDL_SetWindowHitTest(impl_->window, nullptr, nullptr);
+    impl_->frame = nullptr;
+}
+
 void Window::setFrame(FrameTest test) {
     if (!impl_->window) return;
     impl_->frame = std::move(test);

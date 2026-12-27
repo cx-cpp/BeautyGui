@@ -79,6 +79,7 @@ private:
     using FrameTest = std::function<FramePart(float x, float y)>;
     void setFrame(FrameTest test);
     void hide();
+    void dropFrame();
     enum class Corners { System, Square, Small, Round };
     struct FrameLook {
         Corners corners = Corners::System;
