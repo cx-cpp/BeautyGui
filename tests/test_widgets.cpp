@@ -501,7 +501,7 @@ static void testOwnedTabBar() {
     first.on("new-tab", "close", [](int) {});
     first.on("tabs", "click", [](int) {});
     CHECK(first.idError().find("'new-tab' has no tabs to close") != std::string::npos);
-    CHECK(first.idError().find("only close for tab rows and change for pages do") != std::string::npos);
+    CHECK(first.idError().find("only close for tab rows and change and zoom for pages do") != std::string::npos);
     clickText(second, "Untitled");
     CHECK(b.size() == 1);
     first.every(5, [&] { app.quit(); });
@@ -1408,6 +1408,108 @@ static void testZoom() {
     CHECK(empty.zoom() == 0);
 }
 
+static void ctrlWheel(Ui& ui, float x, float y, float dy, bool ctrl = true) {
+    Event e;
+    e.type = EventType::MouseWheel;
+    e.x = x;
+    e.y = y;
+    e.dy = dy;
+    e.ctrl = ctrl;
+    ui.handle(e);
+}
+
+static void testCtrlWheel() {
+    {
+        Window window{"ctrl-wheel", 500, 300};
+        Renderer renderer{window};
+        Ui ui{window, renderer};
+        ui.setFont(font, 16);
+        auto box = textarea("", 3).id("ed");
+        ui.add(column(box));
+        std::string text;
+        for (int i = 0; i < 30; ++i) text += "line " + std::to_string(i) + "\n";
+        box.setText(text);
+        box.goToLine(1);
+        int fired = 0;
+        ui.on("ed", "zoom", [&] { ++fired; });
+        auto first = textsWith(ui, "line 0");
+        CHECK(first.size() == 1);
+        float x = first[0]->x + 4, y = first[0]->y + 4;
+        ctrlWheel(ui, x, y, 1);
+        CHECK(box.zoom() == 110 && fired == 1);
+        ctrlWheel(ui, x, y, -1);
+        ctrlWheel(ui, x, y, -1);
+        CHECK(box.zoom() == 90 && fired == 3);
+        CHECK(textsWith(ui, "line 0").size() == 1);
+        box.setZoom(150);
+        CHECK(fired == 3);
+        box.setZoom(500);
+        ctrlWheel(ui, x, y, 1);
+        CHECK(box.zoom() == 500 && fired == 3);
+        box.setZoom(10);
+        ctrlWheel(ui, x, y, -1);
+        CHECK(box.zoom() == 10 && fired == 3);
+        box.setZoom(100);
+        ui.paint();
+        first = textsWith(ui, "line 0");
+        x = first[0]->x + 4;
+        y = first[0]->y + 4;
+        ctrlWheel(ui, x, y, -3, false);
+        CHECK(box.zoom() == 100 && fired == 3 && textsWith(ui, "line 0").empty());
+        ui.on("ed", "zoom", std::function<void(int)>([](int) {}));
+        CHECK(ui.idError().find("'ed' is not a pages, so zoom") != std::string::npos);
+    }
+    {
+        App app("Notepad", 600, 400);
+        app.add(Component([] { return titleBar(tabbar({"One", "Two"}).pages("docs").id("tabs")); }));
+        app.add(Component([] { return pages([] { return textarea(""); }).id("docs"); }, [](Ui& ui) {
+            ui.on("docs", "zoom", [&ui](int page) {
+                Pages docs = ui.find<Pages>("docs");
+                for (int i = 0; i < docs.size(); ++i) docs.at<TextArea>(i).setZoom(docs.at<TextArea>(page).zoom());
+            });
+        }));
+        Ui& ui = app.open("ctrl-wheel-pages", 600, 400);
+        ui.setFont(font, 16);
+        CHECK(ui.setStyle("pages, textarea { flex: 1; }"));
+        int seen = -1;
+        ui.on("docs", "zoom", [&seen](int page) { seen = page; });
+        int step = 0;
+        ui.every(20, [&] {
+            ++step;
+            if (step == 2) {
+                ui.find<TabBar>("tabs").setIndex(1);
+                ui.find<Pages>("docs").current<TextArea>().setText("second page");
+            }
+            if (step == 4) {
+                auto t = textsWith(ui, "second page");
+                CHECK(t.size() == 1);
+                if (!t.empty()) ctrlWheel(ui, t[0]->x + 4, t[0]->y + 4, 1);
+            }
+            if (step == 6) {
+                Pages docs = ui.find<Pages>("docs");
+                CHECK(seen == 1 && docs.at<TextArea>(1).zoom() == 110 && docs.at<TextArea>(0).zoom() == 110);
+                ui.find<TabBar>("tabs").add("Three");
+            }
+            if (step == 8) {
+                Pages docs = ui.find<Pages>("docs");
+                auto t = textsWith(ui, "second page");
+                CHECK(docs.size() == 3 && t.empty());
+                ui.find<Pages>("docs").current<TextArea>().setText("third");
+            }
+            if (step == 10) {
+                auto t = textsWith(ui, "third");
+                CHECK(t.size() == 1);
+                if (!t.empty()) ctrlWheel(ui, t[0]->x + 4, t[0]->y + 4, -1);
+            }
+            if (step == 12) {
+                CHECK(seen == 2 && ui.find<Pages>("docs").at<TextArea>(2).zoom() == 90 && ui.find<Pages>("docs").at<TextArea>(0).zoom() == 90);
+                app.quit();
+            }
+        });
+        app.run();
+    }
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1441,6 +1543,7 @@ int main() {
     testWordWrap();
     testColumn();
     testZoom();
+    testCtrlWheel();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

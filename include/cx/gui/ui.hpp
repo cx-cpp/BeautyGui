@@ -503,6 +503,8 @@ public:
     virtual bool addOnPick(std::function<void(const std::string&)> callback);
     virtual bool addOnTabClose(std::function<void(int)> callback);
     virtual bool addOnPageChange(std::function<void(int)> callback);
+    virtual bool addOnZoom(std::function<void()> callback);
+    virtual bool addOnPageZoom(std::function<void(int)> callback);
     virtual bool editCommand(Key key);
     virtual unsigned editState() const;
     virtual bool findText(const std::string& text, const FindOptions& options);

@@ -683,6 +683,11 @@ public:
 
     int zoomPercent() const override { return zoom_; }
 
+    bool addOnZoom(std::function<void()> f) override {
+        chain(on_zoom_, std::move(f));
+        return true;
+    }
+
     void measure(const TextStyle& style) override {
         refresh();
         style_ = zoomed(style);
@@ -796,6 +801,13 @@ public:
 
     bool wheel(float x, float y, float amount) override {
         if (!rect.contains(x, y)) return false;
+        if (wheel_zoom) {
+            int next = std::clamp(zoom_ + (amount < 0 ? 10 : -10), 10, 500);
+            if (amount == 0 || next == zoom_) return true;
+            zoom_ = next;
+            if (on_zoom_) on_zoom_();
+            return true;
+        }
         if (wheel_sideways && !wraps()) {
             float before = side_scroll_;
             side_scroll_ = std::clamp(side_scroll_ + amount, 0.f, maxSideScroll());
@@ -1072,6 +1084,7 @@ private:
     ScrollBar side_bar_{true};
     std::optional<bool> wrap_override_;
     int zoom_ = 100;
+    std::function<void()> on_zoom_;
     int placed_zoom_ = 100;
     bool placed_wrap_ = true;
     float side_scroll_ = 0;
