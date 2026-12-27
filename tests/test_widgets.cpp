@@ -593,6 +593,14 @@ static void testShownAfterFirstFrame() {
     plain.add(label("Body"));
     plain.paint();
     CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
+    {
+        Ui closing{window, renderer};
+        closing.setFont(font, 16);
+        closing.setTitleBar(titleBar(label("Title")));
+        closing.paint();
+        closing.close();
+    }
+    CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
 }
 
 int main() {

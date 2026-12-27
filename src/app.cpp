@@ -100,7 +100,9 @@ App::~App() {
             Entry* entry = entries_[i].get();
             bool has_child = false;
             for (const auto& other : entries_) has_child = has_child || other->parent == entry;
-            if (!has_child) entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(i));
+            if (has_child) continue;
+            entry->ui->closed_ = true;
+            entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(i));
         }
 }
 
