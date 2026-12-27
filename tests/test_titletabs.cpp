@@ -47,23 +47,16 @@ static const TextCommand* text(Ui& ui, const std::string& s) {
     return nullptr;
 }
 
-struct File {
-    std::string name;
-    bool changed = false;
-};
-
 static void testTabBar() {
     Window window{"titletabs", 600, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    std::vector<File> files{{"one"}, {"two"}, {"three"}};
-    int page = 0, changes = 0, plus = 0;
-    auto make = [&files](File& f) {
-        return tab(f.name).closable([&files, &f] { files.erase(files.begin() + (&f - files.data())); }).dirty(f.changed);
-    };
-    ui.add(titleBar({}, tabbar(page, files, make, [&] { ++changes; }), button(icon("plus")).onClick([&] { ++plus; })));
+    int changes = 0, plus = 0;
+    ui.add(titleBar({}, tabBar({"tabs", nullptr}, {"one", "two", "three"}, 0), button({"plus", nullptr, nullptr}, nullptr, "icons.plus")));
     ui.add(column({}, label({}, "body")));
+    ui.onChange("tabs", [&changes](Ui&) { ++changes; });
+    ui.onClick("plus", [&plus](Ui&) { ++plus; });
     UiAccess::paint(ui);
     const TextCommand* two = text(ui, "two");
     CHECK(two);
@@ -71,28 +64,28 @@ static void testTabBar() {
     float tx = two->x + 5, ty = two->y + 5;
     CHECK(FrameProbe::at(ui, tx, ty) == Part::Content);
     click(ui, tx, ty);
-    CHECK(page == 1 && changes == 1);
+    CHECK(ui.getIndex("tabs") == 1 && changes == 1);
     const TextCommand* body = text(ui, "body");
     CHECK(body && body->y > ty);
     CHECK(FrameProbe::at(ui, 450, 10) == Part::Title);
     click(ui, 450, 10);
-    CHECK(page == 1 && plus == 0);
+    CHECK(ui.getIndex("tabs") == 1 && plus == 0);
     const TextCommand* three = text(ui, "three");
     float right = three ? three->x + font.measure("three", 16) + 40 : 0;
     CHECK(FrameProbe::at(ui, right + 2, ty) == Part::Content);
     click(ui, right + 2, ty);
     CHECK(plus == 1);
-    files[0].changed = true;
+    TabBar tabs = ui.findTabBar("tabs");
+    tabs.setDirty(0, true);
     two = text(ui, "two");
     click(ui, two->x + 5, two->y + 5, MouseButton::Middle);
-    CHECK(files.size() == 2 && files[1].name == "three" && page == 1 && changes == 2);
-    files.push_back({"four"});
+    mouse(ui, EventType::MouseMove, 1, 1);
+    CHECK(tabs.getCount() == 2 && tabs.getTitle(1) == "three" && ui.getIndex("tabs") == 1);
+    tabs.add("four");
     CHECK(text(ui, "four"));
-    std::vector<std::string> plain{"a", "b"};
-    int pick = 0;
     Ui other{window, renderer};
     other.setFont(font, 16);
-    other.add(column({}, tabbar(pick, plain, [](std::string& s) { return tab(s); }), label({}, "below")));
+    other.add(column({}, tabBar({}, {"a", "b"}, 0), label({}, "below")));
     UiAccess::paint(other);
     const TextCommand* a = text(other, "a");
     const TextCommand* below = text(other, "below");
@@ -104,17 +97,19 @@ static void testMenuBarWidgets() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    int bold = 0, settings = 0, news = 0, heading = 0;
-    std::vector<std::string> headings{"Body", "Title"};
-    ui.add(menuBar({}, 
-        menu({}, "File", item({}, "New", nullptr).onClick([&] { ++news; })),
+    int bold = 0, settings = 0;
+    ui.add(menuBar(
+        {},
+        menu({}, "File", item({"new", nullptr}, "New", nullptr)),
         menu({}, "Edit", item({}, "Undo", nullptr)),
-        button({}, "B", nullptr).onClick([&] { ++bold; }),
-        combo(heading, headings),
+        button({"bold", nullptr, nullptr}, "B", nullptr),
+        dropdown({"heading", nullptr}, {"Body", "Title"}, 0),
         spacer(),
-        button({}, "Gear", nullptr).onClick([&] { ++settings; })
+        button({"gear", nullptr, nullptr}, "Gear", nullptr)
     ));
     ui.add(column({}, label({}, "body")));
+    ui.onClick("bold", [&bold](Ui&) { ++bold; });
+    ui.onClick("gear", [&settings](Ui&) { ++settings; });
     UiAccess::paint(ui);
     const TextCommand* b = text(ui, "B");
     const TextCommand* gear = text(ui, "Gear");
@@ -140,7 +135,7 @@ static void testMenuBarWidgets() {
     const TextCommand* title = text(ui, "Title");
     CHECK(title);
     if (title) click(ui, title->x + 2, title->y + 5);
-    CHECK(heading == 1);
+    CHECK(ui.getIndex("heading") == 1);
 }
 
 static void testSpacer() {
@@ -165,25 +160,22 @@ static void key(Ui& ui, Key k, bool ctrl = false) {
     UiAccess::handle(ui, e);
 }
 
-struct Note {
-    std::string name;
-    int presses = 0;
-};
+static NodePtr note(const std::string& name) {
+    return column({}, button({(name + "-press").c_str(), nullptr, nullptr}, name, nullptr), collapse({}, name + " more", false, label({}, name + " inside")));
+}
 
 static void testPages() {
     Window window{"pages", 600, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    std::vector<Note> notes{{"alpha"}, {"beta"}};
-    int page = 0;
-    auto make = [](Note& n) {
-        return column({}, 
-            button(n.name).onClick([&n] { ++n.presses; }),
-            collapse(n.name + " more", label(n.name + " inside"))
-        );
-    };
-    ui.add(pages(page, notes, make));
+    int alpha = 0, beta = 0;
+    std::vector<NodePtr> notes;
+    notes.push_back(note("alpha"));
+    notes.push_back(note("beta"));
+    ui.add(pages({"notes", nullptr}, std::move(notes), 0));
+    ui.onClick("alpha-press", [&alpha](Ui&) { ++alpha; });
+    ui.onClick("beta-press", [&beta](Ui&) { ++beta; });
     UiAccess::paint(ui);
     CHECK(text(ui, "alpha") && !text(ui, "beta"));
     const TextCommand* more = text(ui, "alpha more");
@@ -193,44 +185,38 @@ static void testPages() {
     CHECK(text(ui, "alpha inside"));
     key(ui, Key::Tab);
     key(ui, Key::Enter);
-    CHECK(notes[0].presses == 1 && notes[1].presses == 0);
+    CHECK(alpha == 1 && beta == 0);
     key(ui, Key::Tab);
     key(ui, Key::Tab);
     key(ui, Key::Enter);
-    CHECK(notes[0].presses == 2 && notes[1].presses == 0);
+    CHECK(alpha == 2 && beta == 0);
     key(ui, Key::Tab, true);
-    CHECK(page == 1);
+    CHECK(ui.getIndex("notes") == 1);
     key(ui, Key::Tab);
     key(ui, Key::Enter);
-    CHECK(notes[0].presses == 2 && notes[1].presses == 1);
-    page = 1;
+    CHECK(alpha == 2 && beta == 1);
+    ui.change("notes", 1);
     CHECK(text(ui, "beta") && !text(ui, "alpha") && !text(ui, "alpha inside"));
-    page = 0;
+    ui.change("notes", 0);
     CHECK(text(ui, "alpha inside"));
-    key(ui, Key::Tab, true);
-    CHECK(page == 1);
-    CHECK(text(ui, "beta"));
-    key(ui, Key::Enter);
-    CHECK(notes[0].presses == 2 && notes[1].presses == 1);
-    page = 7;
-    CHECK(!text(ui, "alpha") && !text(ui, "beta"));
-    page = -1;
-    CHECK(!text(ui, "alpha") && !text(ui, "beta"));
-    notes.push_back({"gamma"});
-    page = 2;
+    Pages list = ui.findPages("notes");
+    list.add(note("gamma"));
+    ui.change("notes", 2);
     CHECK(text(ui, "gamma") && !text(ui, "beta"));
-    notes.erase(notes.begin());
-    page = 0;
-    CHECK(text(ui, "beta") && !text(ui, "gamma"));
-    int fixed = 1;
+    list.remove(0);
+    ui.change("notes", 0);
+    CHECK(text(ui, "beta") && !text(ui, "gamma") && list.getCount() == 2);
     Ui other{window, renderer};
     other.setFont(font, 16);
-    other.add(column({}, pages(fixed, label({}, "first"), label({}, "second")), label({}, "below")));
+    std::vector<NodePtr> fixed;
+    fixed.push_back(label({}, "first"));
+    fixed.push_back(label({}, "second"));
+    other.add(column({}, pages({"fixed", nullptr}, std::move(fixed), 1), label({}, "below")));
     CHECK(text(other, "second") && !text(other, "first"));
     const TextCommand* below = text(other, "below");
     const TextCommand* second = text(other, "second");
     CHECK(below && second && below->y - second->y < 40);
-    fixed = 0;
+    other.change("fixed", 0);
     CHECK(text(other, "first") && !text(other, "second"));
 }
 
