@@ -83,6 +83,7 @@ Rect Part::inner() const {
 }
 
 bool wheel_sideways = false;
+bool wheel_zoom = false;
 
 ScrollBar::ScrollBar(bool horizontal) : track_(nullptr, false, Part::Kind::Bar), thumb_("thumb", true), horizontal_(horizontal) { track_.parts.push_back(&thumb_); }
 

@@ -1725,15 +1725,20 @@ private:
             const Values& v = node.values;
             if (v.text || v.flag || v.index || v.get_number)
                 node.addOnChange([this, at] {
-                    for (std::size_t i = 1; i < children.size(); ++i)
-                        if (children[i].get() == at) {
-                            if (on_page_change_) on_page_change_(static_cast<int>(i) - 1);
-                            return;
-                        }
+                    if (on_page_change_) on_page_change_(pageIndex(at));
                 });
+            node.addOnZoom([this, at] {
+                if (on_page_zoom_) on_page_zoom_(pageIndex(at));
+            });
             for (const NodePtr& child : node.children) walk(*child);
         };
         walk(page);
+    }
+
+    int pageIndex(const Node* page) const {
+        for (std::size_t i = 1; i < children.size(); ++i)
+            if (children[i].get() == page) return static_cast<int>(i) - 1;
+        return -1;
     }
 
     void addPage(NodePtr page) {
@@ -1790,8 +1795,21 @@ private:
         }
         return true;
     }
+    bool addOnPageZoom(std::function<void(int)> f) override {
+        if (mode_ != TabsMode::PagesOnly) return false;
+        if (!on_page_zoom_) {
+            on_page_zoom_ = std::move(f);
+        } else {
+            on_page_zoom_ = [first = std::move(on_page_zoom_), next = std::move(f)](int i) {
+                first(i);
+                next(i);
+            };
+        }
+        return true;
+    }
     std::function<void(int)> on_closed_;
     std::function<void(int)> on_page_change_;
+    std::function<void(int)> on_page_zoom_;
     TabSource source_;
     std::size_t built_size_ = 0;
     const void* built_data_ = nullptr;
@@ -5283,6 +5301,10 @@ bool Node::addOnTabClose(std::function<void(int)>) { return false; }
 
 bool Node::addOnPageChange(std::function<void(int)>) { return false; }
 
+bool Node::addOnZoom(std::function<void()>) { return false; }
+
+bool Node::addOnPageZoom(std::function<void(int)>) { return false; }
+
 bool Node::editCommand(Key) { return false; }
 
 unsigned Node::editState() const { return 0; }
@@ -6871,9 +6893,11 @@ void Ui::handle(const Event& e) {
             break;
         case EventType::MouseWheel: {
             wheel_sideways = e.shift;
+            wheel_zoom = e.ctrl;
             float amount = -e.dy * kScrollStep;
             bool moved = listOpen() ? popup_->wheel(e.x, e.y, amount) : !dialogs_.empty() ? static_cast<DialogBox*>(dialogs_.back())->wheelLayer(e.x, e.y, amount) : !popupOpen() && wheelFloats(e.x, e.y, amount) ? true : !popupOpen() && root_->wheel(e.x, e.y, amount);
             wheel_sideways = false;
+            wheel_zoom = false;
             if (moved) {
                 layout();
                 if (!pressed_) hover(e.x, e.y, false);
@@ -7957,8 +7981,8 @@ void Ui::on(const std::string& name, std::function<void()> function) {
 }
 
 void Ui::on(const std::string& name, const std::string& event, std::function<void()> function) {
-    if (event != "click" && event != "change" && event != "submit" && event != "open" && event != "close") {
-        idProblem("unknown event '" + event + "' for '" + name + "' (use click, change, submit, open or close)");
+    if (event != "click" && event != "change" && event != "submit" && event != "open" && event != "close" && event != "zoom") {
+        idProblem("unknown event '" + event + "' for '" + name + "' (use click, change, submit, open, close or zoom)");
         return;
     }
     if (event == "close") {
@@ -7971,6 +7995,7 @@ void Ui::on(const std::string& name, const std::string& event, std::function<voi
     if (event == "change") node->addOnChange(std::move(function));
     if (event == "submit") node->addOnSubmit(std::move(function));
     if (event == "open") node->addOnOpen(std::move(function));
+    if (event == "zoom" && !node->addOnZoom(std::move(function))) idProblem("'" + name + "' is not a textarea, so it has no zoom event");
 }
 
 void Ui::on(const std::string& name, std::function<void(const std::string&)> function) {
@@ -7980,14 +8005,15 @@ void Ui::on(const std::string& name, std::function<void(const std::string&)> fun
 }
 
 void Ui::on(const std::string& name, const std::string& event, std::function<void(int)> function) {
-    if (event != "close" && event != "change") {
-        idProblem("the event '" + event + "' for '" + name + "' does not pass a number (only close for tab rows and change for pages do)");
+    if (event != "close" && event != "change" && event != "zoom") {
+        idProblem("the event '" + event + "' for '" + name + "' does not pass a number (only close for tab rows and change and zoom for pages do)");
         return;
     }
     Node* node = findId(name, nullptr, nullptr);
     if (!node || !function) return;
     if (event == "close" && !node->addOnTabClose(std::move(function))) idProblem("'" + name + "' has no tabs to close");
     if (event == "change" && !node->addOnPageChange(std::move(function))) idProblem("'" + name + "' is not a pages, so change does not pass a page number");
+    if (event == "zoom" && !node->addOnPageZoom(std::move(function))) idProblem("'" + name + "' is not a pages, so zoom does not pass a page number");
 }
 
 const std::string& Ui::idError() const {

@@ -61,5 +61,6 @@ private:
 };
 
 extern bool wheel_sideways;
+extern bool wheel_zoom;
 
 }  // namespace cx::gui
