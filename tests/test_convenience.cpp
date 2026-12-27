@@ -67,21 +67,18 @@ static void testCloseRequest() {
     Ui ui(window, renderer);
     bool changed = true;
     int asked = 0;
-    int closed = 0;
-    ui.onClose([&] { ++closed; });
-    ui.onCloseRequest([&] {
+    ui.onClose("window", [&](Ui& self) {
         ++asked;
-        ui.close();
-        return !changed;
+        if (!changed) self.close();
     });
     send(ui, EventType::Close);
     CHECK(asked == 1 && !UiAccess::closed(ui));
-    ui.close();
+    send(ui, EventType::Close);
     CHECK(asked == 2 && !UiAccess::closed(ui));
     changed = false;
-    ui.close();
+    send(ui, EventType::Close);
     CHECK(asked == 3 && UiAccess::closed(ui));
-    ui.close();
+    send(ui, EventType::Close);
     CHECK(asked == 3);
 }
 
@@ -89,22 +86,15 @@ static void testCloseRequestLater() {
     Window window("later", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    bool changed = true;
     int asked = 0;
-    ui.onCloseRequest([&] {
+    ui.onClose("window", [&asked](Ui& self) {
         ++asked;
-        if (changed)
-            ui.every(5, [&] {
-                changed = false;
-                ui.close();
-            });
-        return !changed;
+        self.every(5, [](Ui& later) { later.close(); });
     });
-    ui.every(1, [&] {
-        if (asked == 0) ui.close();
-    });
+    send(ui, EventType::Close);
+    CHECK(asked == 1 && !UiAccess::closed(ui));
     ui.run();
-    CHECK(asked == 2 && UiAccess::closed(ui));
+    CHECK(asked == 1 && UiAccess::closed(ui));
 }
 
 static void testAppQuitAsks() {
@@ -113,14 +103,14 @@ static void testAppQuitAsks() {
     Ui& b = app.open("quit-b", 200, 120);
     bool keep = true;
     int asked_a = 0;
-    a.onCloseRequest([&] {
+    a.onClose("window", [&](Ui& self) {
         ++asked_a;
-        return !keep;
+        if (!keep) self.close();
     });
     int ticks = 0;
     std::size_t left = 0;
-    b.every(5, [&] { app.quit(); });
-    a.every(5, [&] {
+    b.every(5, [&](Ui&) { app.quit(); });
+    a.every(5, [&](Ui&) {
         if (++ticks < 3) return;
         left = app.windows();
         keep = false;
@@ -160,7 +150,7 @@ static void testPosterOutlivesWindow() {
         post = ui.poster();
         CHECK(post);
         CHECK(post([&] { ++runs; }));
-        ui.every(5, [&] { ui.close(); });
+        ui.every(5, [](Ui& self) { self.close(); });
         app.run();
     }
     CHECK(runs == 1);
@@ -192,7 +182,7 @@ static void testInspector() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    ui.add(column({}, button("Save", [] {}).style("primary")));
+    ui.add(column({}, button({nullptr, "primary", nullptr}, "Save", nullptr)));
     CHECK(ui.setStyle("window{padding:0}\nbutton.primary{\n  color:#ff0000;\n}"));
     UiAccess::paint(ui);
     send(ui, EventType::MouseMove, 10, 10);
@@ -240,10 +230,11 @@ static void testAsk() {
     Ui ui(window, renderer);
     ui.setFont(font, 16);
     int behind = 0;
-    ui.add(column({}, button("Behind", [&] { ++behind; })));
+    ui.add(column({}, button({"behind", nullptr, nullptr}, "Behind", nullptr)));
+    ui.onClick("behind", [&behind](Ui&) { ++behind; });
     UiAccess::paint(ui);
     std::vector<int> picks;
-    ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&](int i) { picks.push_back(i); });
+    ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&picks](Ui&, int i) { picks.push_back(i); });
     CHECK(hasText(ui, "Save changes?") && hasText(ui, "Don't save"));
     const TextCommand* save = findText(ui, "Save");
     const TextCommand* cancel = findText(ui, "Cancel");
@@ -253,21 +244,21 @@ static void testAsk() {
     clickText(ui, "Don't save");
     CHECK((picks == std::vector<int>{1}));
     CHECK(!hasText(ui, "Save changes?"));
-    ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&](int i) { picks.push_back(i); });
+    ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&picks](Ui&, int i) { picks.push_back(i); });
     key(ui, Key::Escape);
     CHECK((picks == std::vector<int>{1, 2}));
-    ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&](int i) { picks.push_back(i); });
+    ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&picks](Ui&, int i) { picks.push_back(i); });
     key(ui, Key::Enter);
     CHECK((picks == std::vector<int>{1, 2, 0}));
-    ui.ask("Again?", {"Yes", "No"}, [&](int i) {
+    ui.ask("Again?", {"Yes", "No"}, [&picks](Ui& self, int i) {
         picks.push_back(i);
-        if (i == 0) ui.ask("Really?", {"OK"}, [&](int j) { picks.push_back(10 + j); });
+        if (i == 0) self.ask("Really?", {"OK"}, [&picks](Ui&, int j) { picks.push_back(10 + j); });
     });
     key(ui, Key::Enter);
     CHECK(hasText(ui, "Really?") && !hasText(ui, "Again?"));
     key(ui, Key::Enter);
     CHECK((picks == std::vector<int>{1, 2, 0, 0, 10}));
-    ui.ask("Plain", {});
+    ui.ask("Plain", {}, [](Ui&, int) {});
     CHECK(hasText(ui, "OK"));
     key(ui, Key::Enter);
     CHECK(!hasText(ui, "Plain"));
@@ -282,15 +273,17 @@ static void testAskOnCloseRequest() {
     ui.setFont(font, 16);
     bool changed = true;
     int asked = 0;
-    ui.onCloseRequest([&] {
-        if (!changed) return true;
+    ui.onClose("window", [&](Ui& self) {
+        if (!changed) {
+            self.close();
+            return;
+        }
         ++asked;
-        ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&](int picked) {
+        self.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&changed](Ui& again, int picked) {
             if (picked == 2) return;
             changed = false;
-            ui.close();
+            again.close();
         });
-        return false;
     });
     UiAccess::paint(ui);
     send(ui, EventType::Close);
@@ -348,9 +341,14 @@ static void testDrop() {
     ui.setFont(font, 16);
     std::vector<std::string> on_window;
     std::vector<std::string> on_button;
-    bool off = false;
-    ui.onDrop([&](const std::vector<std::string>& files) { on_window = files; });
-    ui.add(column({}, button("Drop here", [] {}).onDrop([&](const std::vector<std::string>& files) { on_button = files; }), button({}, "Off", nullptr).enabled(off).onDrop([&](const std::vector<std::string>& files) { on_button = {"off"}; on_button.insert(on_button.end(), files.begin(), files.end()); })));
+    ui.onDrop("window", [&on_window](Ui&, const std::vector<std::string>& files) { on_window = files; });
+    ui.add(column({}, button({"here", nullptr, nullptr}, "Drop here", nullptr), button({"off", nullptr, nullptr}, "Off", nullptr)));
+    ui.onDrop("here", [&on_button](Ui&, const std::vector<std::string>& files) { on_button = files; });
+    ui.onDrop("off", [&on_button](Ui&, const std::vector<std::string>& files) {
+        on_button = {"off"};
+        on_button.insert(on_button.end(), files.begin(), files.end());
+    });
+    ui.setEnabled("off", false);
     CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
     UiAccess::paint(ui);
     pump(window, ui);
@@ -422,7 +420,7 @@ static void testDarkMedia() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    ui.add(column({}, button("Go", [] {})));
+    ui.add(column({}, button({}, "Go", nullptr)));
     FrameProbe::theme(0);
     CHECK(ui.setStyle(":root { --panel: #00ff00; }\nbutton { background: var(--panel); }\n@media (prefers-color-scheme: dark) {\n  :root { --panel: #0000ff; }\n  label { color: #ffffff; }\n}"));
     CHECK(ui.getError().empty());
@@ -465,16 +463,17 @@ static void testMnemonics() {
     Ui ui(window, renderer);
     ui.setFont(font, 16);
     std::vector<std::string> ran;
-    bool wrap = false;
-    ui.add(menuBar({}, 
-        menu({}, "&File",
-             item("&New", [&] { ran.push_back("new"); }),
-             item("Save && E&xit", [&] { ran.push_back("exit"); }),
-             menu({}, "&Recent", item("&1 a.txt", [&] { ran.push_back("one"); }))),
-        menu({}, "&View", check("&Wrap", wrap)),
-        menu({}, "Tools & more", item("Run", [&] { ran.push_back("run"); }))));
-    std::string typed;
-    ui.add(column({}, input("type", typed)));
+    ui.add(menuBar(
+        {},
+        menu({}, "&File", item({"new", nullptr}, "&New", nullptr), item({"exit", nullptr}, "Save && E&xit", nullptr), submenu({}, "&Recent", item({"one", nullptr}, "&1 a.txt", nullptr))),
+        menu({}, "&View", checkItem({"wrap", nullptr}, "&Wrap", false)),
+        menu({}, "Tools & more", item({"run", nullptr}, "Run", nullptr))
+    ));
+    ui.onClick("new", [&ran](Ui&) { ran.push_back("new"); });
+    ui.onClick("exit", [&ran](Ui&) { ran.push_back("exit"); });
+    ui.onClick("one", [&ran](Ui&) { ran.push_back("one"); });
+    ui.onClick("run", [&ran](Ui&) { ran.push_back("run"); });
+    ui.add(column({}, input({}, "type", "")));
     UiAccess::paint(ui);
     CHECK(hasText(ui, "File") && hasText(ui, "View") && hasText(ui, "Tools & more"));
     CHECK(underlines(ui) == 0);
@@ -494,7 +493,7 @@ static void testMnemonics() {
     key(ui, Key::V);
     CHECK(hasText(ui, "Wrap"));
     key(ui, Key::W);
-    CHECK(wrap && !hasText(ui, "Wrap"));
+    CHECK(ui.getChecked("wrap") && !hasText(ui, "Wrap"));
     key(ui, Key::F, true);
     key(ui, Key::R);
     CHECK(hasText(ui, "1 a.txt"));
