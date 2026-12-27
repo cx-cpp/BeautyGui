@@ -7163,6 +7163,7 @@ struct detail::TabList {
     struct Entry {
         std::string text;
         bool dirty = false;
+        std::string data;
     };
     std::vector<std::shared_ptr<Entry>> entries;
     int index = 0;
@@ -7353,6 +7354,15 @@ void TabBar::setText(int index, std::string text) const {
 
 void TabBar::setDirty(int index, bool dirty) const {
     if (TabList::Entry* entry = tabEntry(node(), index)) entry->dirty = dirty;
+}
+
+std::string TabBar::data(int index) const {
+    TabList::Entry* entry = tabEntry(node(), index);
+    return entry ? entry->data : std::string();
+}
+
+void TabBar::setData(int index, std::string data) const {
+    if (TabList::Entry* entry = tabEntry(node(), index)) entry->data = std::move(data);
 }
 
 bool TabBar::accepts(const Node& node) { return node.values.tab_list != nullptr; }
