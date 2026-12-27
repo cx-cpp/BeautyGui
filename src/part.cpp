@@ -82,7 +82,9 @@ Rect Part::inner() const {
     return Rect{rect.x + pad.left, rect.y + pad.top, std::max(0.f, rect.width - pad.left - pad.right), std::max(0.f, rect.height - pad.top - pad.bottom)};
 }
 
-ScrollBar::ScrollBar() : track_(nullptr, false, Part::Kind::Bar), thumb_("thumb", true) { track_.parts.push_back(&thumb_); }
+bool wheel_sideways = false;
+
+ScrollBar::ScrollBar(bool horizontal) : track_(nullptr, false, Part::Kind::Bar), thumb_("thumb", true), horizontal_(horizontal) { track_.parts.push_back(&thumb_); }
 
 void ScrollBar::prepare(const TextStyle& style) {
     track_.prepare(style);
@@ -100,6 +102,16 @@ float ScrollBar::space() const {
 Rect ScrollBar::thumbOf(const Rect& track, float view, float content, float offset) const {
     Edges pad = track_.padding();
     Rect in{track.x + pad.left, track.y + pad.top, std::max(0.f, track.width - pad.left - pad.right), std::max(0.f, track.height - pad.top - pad.bottom)};
+    if (horizontal_) {
+        float length = content > 0 ? in.width * view / content : in.width;
+        length = std::min(length, thumb_.resolve(thumb_.layout.max_height, in.width, kHuge));
+        length = std::clamp(std::max(length, thumb_.resolve(thumb_.layout.min_height, in.width, 0)), 0.f, in.width);
+        float thick = std::min(thumb_.resolve(thumb_.layout.width, in.height, in.height), thumb_.resolve(thumb_.layout.max_width, in.height, kHuge));
+        thick = std::max({0.f, thick, thumb_.resolve(thumb_.layout.min_width, in.height, 0)});
+        float most = content - view;
+        float at = most > 0 ? std::clamp(offset / most, 0.f, 1.f) : 0;
+        return Rect{in.x + (in.width - length) * at, in.y + (in.height - thick) / 2, length, thick};
+    }
     float height = content > 0 ? in.height * view / content : in.height;
     height = std::min(height, thumb_.resolve(thumb_.layout.max_height, in.height, kHuge));
     height = std::clamp(std::max(height, thumb_.resolve(thumb_.layout.min_height, in.height, 0)), 0.f, in.height);

@@ -39,7 +39,7 @@ private:
 
 class ScrollBar {
 public:
-    ScrollBar();
+    explicit ScrollBar(bool horizontal = false);
     ScrollBar(const ScrollBar&) = delete;
     ScrollBar& operator=(const ScrollBar&) = delete;
 
@@ -57,6 +57,9 @@ public:
 private:
     Part track_;
     Part thumb_;
+    bool horizontal_ = false;
 };
+
+extern bool wheel_sideways;
 
 }  // namespace cx::gui

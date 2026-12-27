@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <utility>
 
 #include "cx/gui/ui.hpp"
@@ -663,18 +665,26 @@ class TextAreaBox : public TextBox {
 public:
     TextAreaBox(std::string hint, std::string& value, int rows, std::function<void()> on_change) : TextBox(std::move(hint), value, std::move(on_change)), rows_(std::max(1, rows)) {
         parts.push_back(&bar_.node());
+        parts.push_back(&side_bar_.node());
     }
 
     void syncParts() override {
         bar_.node().hovered = false;
         bar_.node().pressed = false;
+        side_bar_.node().hovered = false;
+        side_bar_.node().pressed = false;
     }
+
+    void setWrapping(bool on) override { wrap_override_ = on; }
+
+    int wrapping() const override { return wraps() ? 1 : 0; }
 
     void measure(const TextStyle& style) override {
         refresh();
         style_ = style;
         prepareParts(style);
         bar_.prepare(style);
+        side_bar_.prepare(style);
         Edges pad = padding();
         rect.width = hasFont(style) ? kAreaWidth : kWidgetWidth;
         rect.height = hasFont(style) ? std::ceil(lineStep(style) * static_cast<float>(rows_)) + pad.top + pad.bottom : kWidgetHeight * static_cast<float>(rows_);
@@ -687,15 +697,28 @@ public:
         rect.y = y;
         wrap();
         float step = lineStep(style_);
-        if (edits_ != placed_edits_ || !(view_ == placed_view_)) {
-            float top = static_cast<float>(lineOf(caretPos(), upstream())) * step;
+        if (!wraps()) side_scroll_ = std::clamp(side_scroll_, 0.f, maxSideScroll());
+        if (edits_ != placed_edits_ || !(view_ == placed_view_) || wraps() != placed_wrap_) {
+            std::size_t k = lineOf(caretPos(), upstream());
+            float top = static_cast<float>(k) * step;
             if (top < scroll_) scroll_ = top;
             if (top + step > scroll_ + innerHeight()) scroll_ = top + step - innerHeight();
+            if (wraps()) {
+                side_scroll_ = 0;
+            } else {
+                float at = xIn(k, caretPos()) - (rect.x + padding().left) + side_scroll_;
+                if (at < side_scroll_) side_scroll_ = at;
+                if (at + caretWidth() > side_scroll_ + innerWidth()) side_scroll_ = at + caretWidth() - innerWidth();
+            }
         }
         scroll_ = std::clamp(scroll_, 0.f, maxScroll());
+        side_scroll_ = wraps() ? 0 : std::clamp(side_scroll_, 0.f, maxSideScroll());
         float width = bar_.width();
         float top = rect.y + padding().top;
         bar_.place(Rect{std::round(rect.x + rect.width - (border().right + padding().right + width) / 2), top, width, innerHeight()}, innerHeight(), contentHeight(), scroll_);
+        float thick = side_bar_.width();
+        side_bar_.place(Rect{rect.x + padding().left, std::round(rect.y + rect.height - (border().bottom + padding().bottom + thick) / 2), innerWidth(), thick}, innerWidth(), contentWidth(), side_scroll_);
+        placed_wrap_ = wraps();
         placed_edits_ = edits_;
         placed_view_ = view_;
     }
@@ -747,6 +770,7 @@ public:
         if (focused) drawCaret(list, style, caret());
         list.popClip();
         if (contentHeight() > innerHeight() + kSlack) bar_.draw(list, style, false);
+        if (!wraps() && contentWidth() > innerWidth() + kSlack) side_bar_.draw(list, style, false);
     }
 
     Rect caret() const override {
@@ -756,15 +780,21 @@ public:
         return Rect{x, rowY(k) - 1, caretWidth(), textHeight(style_) + 2};
     }
 
-    bool changed() const override { return scroll_ != shown_scroll_ || TextBox::changed(); }
+    bool changed() const override { return scroll_ != shown_scroll_ || side_scroll_ != shown_side_scroll_ || wraps() != placed_wrap_ || TextBox::changed(); }
 
     void synced() override {
         shown_scroll_ = scroll_;
+        shown_side_scroll_ = side_scroll_;
         TextBox::synced();
     }
 
     bool wheel(float x, float y, float amount) override {
         if (!rect.contains(x, y)) return false;
+        if (wheel_sideways && !wraps()) {
+            float before = side_scroll_;
+            side_scroll_ = std::clamp(side_scroll_ + amount, 0.f, maxSideScroll());
+            return side_scroll_ != before;
+        }
         float before = scroll_;
         scroll_ = std::clamp(scroll_ + amount, 0.f, maxScroll());
         return scroll_ != before;
@@ -946,7 +976,17 @@ private:
         return k;
     }
 
-    float lineX(std::size_t k) const { return rect.x + padding().left + std::max(0.f, innerWidth() - lines_[k].width) * align(); }
+    float lineX(std::size_t k) const { return rect.x + padding().left + std::max(0.f, innerWidth() - lines_[k].width) * align() - side_scroll_; }
+
+    bool wraps() const { return wrap_override_ ? *wrap_override_ : style_.wrap; }
+
+    float contentWidth() const {
+        float widest = 0;
+        for (const Line& line : lines_) widest = std::max(widest, line.width);
+        return widest + caretWidth();
+    }
+
+    float maxSideScroll() const { return std::max(0.f, contentWidth() - innerWidth()); }
 
     float xIn(std::size_t k, std::size_t pos) const {
         const Line& line = lines_[k];
@@ -965,7 +1005,7 @@ private:
 
     void wrap() {
         std::string text = display();
-        float width = innerWidth();
+        float width = wraps() ? innerWidth() : std::numeric_limits<float>::infinity();
         if (!lines_.empty() && text == laid_ && width == laid_width_ && style_.font == laid_font_ && style_.size == laid_size_ && style_.bold == laid_bold_) return;
         laid_ = std::move(text);
         laid_width_ = width;
@@ -1010,6 +1050,11 @@ private:
 
     int rows_;
     ScrollBar bar_;
+    ScrollBar side_bar_{true};
+    std::optional<bool> wrap_override_;
+    bool placed_wrap_ = true;
+    float side_scroll_ = 0;
+    float shown_side_scroll_ = 0;
     std::vector<Line> lines_;
     std::string laid_;
     float laid_width_ = -1;

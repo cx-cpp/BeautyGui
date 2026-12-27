@@ -224,6 +224,7 @@ bool convert(const SDL_Event& s, Event& e) {
             e.type = EventType::MouseWheel;
             e.dx = s.wheel.x;
             e.dy = s.wheel.y;
+            e.shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
             e.x = s.wheel.mouse_x;
             e.y = s.wheel.mouse_y;
             return true;
