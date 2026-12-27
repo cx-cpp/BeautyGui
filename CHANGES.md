@@ -53,6 +53,7 @@ There is no numbered release yet. Changes are grouped by release, newest first. 
 | Components | `Component(make, behave)` groups a part of a window with its behavior. `app.add(component)` attaches it to every window. `App::run()` opens a default window when none is open, with the title and size given to `App(title, width, height)`. `app.loadStyle()` and `app.watchStyle()` apply one style to every window. |
 | `tabbar({...})` | Row of tabs that holds its own list. Returns a `TabBar` handle. `ui.on(name, "close", callback)` receives the index of a tab closed with its close button. |
 | `pages(make)` | Pages created for each tab of a linked `tabbar({...}).pages(id)`. Each page keeps its own state. Returns a `Pages` handle. |
+| `TabBar::data`, `TabBar::setData` | A hidden string kept with each tab of `tabbar({...})` |
 | Closing a window | `ui.onCloseRequest(callback)` keeps the window open when the callback returns `false` |
 | Message box | `ui.ask(text, buttons, callback)`. CSS `dialog.ask`. |
 | Posting from threads | `ui.post(callback)` and `ui.poster()` run a callback on the main thread |

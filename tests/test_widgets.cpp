@@ -463,6 +463,9 @@ static void testOwnedTabBar() {
     const TextCommand* notes = findText(first, "notes.txt");
     CHECK(notes && FrameProbe::at(first, notes->x + 2, notes->y + 4) == FrameProbe::Part::Content);
     CHECK(FrameProbe::at(first, 450, 10) == FrameProbe::Part::Title);
+    a.setData(0, "C:/a.txt");
+    a.setData(2, "C:/todo.txt");
+    CHECK(a.data(0) == "C:/a.txt" && a.data(1).empty() && a.data(2) == "C:/todo.txt" && b.data(0).empty());
     a.setText(1, "renamed.txt");
     a.setDirty(1, true);
     CHECK(a.text(1) == "renamed.txt" && findText(first, "renamed.txt") && !findText(first, "notes.txt"));
@@ -470,11 +473,15 @@ static void testOwnedTabBar() {
     first.on("tabs", "close", [&](int) { at_close = changes; });
     middleClickText(first, "renamed.txt");
     CHECK(a.size() == 2 && a.text(0) == "Untitled" && a.text(1) == "todo.txt");
+    CHECK(a.data(0) == "C:/a.txt" && a.data(1) == "C:/todo.txt");
     CHECK(closed.size() == 1 && closed[0] == 1 && a.index() == 1 && changes == 2 && at_close == 1);
     clickText(first, "Untitled");
     CHECK(a.index() == 0 && changes == 3);
     a.remove(0);
     CHECK(a.size() == 1 && a.index() == 0 && a.text(0) == "todo.txt" && closed.size() == 1);
+    CHECK(a.data(0) == "C:/todo.txt");
+    a.setData(4, "none");
+    CHECK(a.data(4).empty() && a.data(-1).empty());
     a.remove(0);
     a.add("x");
     CHECK(a.size() == 1 && a.index() == 0 && findText(first, "x") && !findText(first, "todo.txt"));

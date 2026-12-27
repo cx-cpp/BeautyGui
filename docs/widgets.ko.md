@@ -858,6 +858,7 @@ ui.on("tabs", "close", [](int index) { std::printf("%d\n", index); });
 | `int TabBar::size() const` | 탭 개수 |
 | `std::string TabBar::text(int) const`, `void TabBar::setText(int, std::string) const` | 탭 텍스트 |
 | `void TabBar::setDirty(int, bool) const` | 탭의 점을 표시하거나 숨깁니다 |
+| `std::string TabBar::data(int) const`, `void TabBar::setData(int, std::string) const` | 화면에 표시하지 않고 탭과 함께 보관하는 문자열입니다. 파일 경로 등에 사용합니다. 기본값은 빈 문자열이며, 탭을 제거하면 함께 제거됩니다. |
 | `TabBar TabBar::pages(const std::string& name) const` | 탭 줄을 그 id의 [pages](#탭-줄에-연결한-pages)와 연결합니다 |
 
 | 항목 | 규칙 |
@@ -866,7 +867,7 @@ ui.on("tabs", "close", [](int index) { std::printf("%d\n", index); });
 | 제거한 뒤 선택 | 벡터 탭의 닫은 뒤 페이지 규칙과 같습니다. 닫기 버튼과 `remove` 모두에 적용됩니다. |
 | 콜백 | `ui.on(name, callback)`은 사용자가 다른 탭을 선택할 때 호출됩니다. `add`, `remove`, `setIndex`는 콜백을 호출하지 않습니다. |
 | 창 | `tabbar({...})`를 호출할 때마다 목록이 새로 만들어집니다. 여러 창에 붙인 [컴포넌트](usage.ko.md#컴포넌트)는 창마다 따로 탭을 가집니다. |
-| 범위 밖 인덱스 | `remove`, `setIndex`, `text`, `setText`, `setDirty`는 아무것도 하지 않으며, `text`는 `""`를 반환합니다 |
+| 범위 밖 인덱스 | `remove`, `setIndex`, `text`, `setText`, `setDirty`, `data`, `setData`는 아무것도 하지 않으며, `text`와 `data`는 `""`를 반환합니다 |
 | 제목 표시줄 | 변수를 받는 `tabbar`와 같습니다 |
 
 | 항목 | 규칙 |

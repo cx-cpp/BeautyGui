@@ -252,6 +252,8 @@ public:
     std::string text(int index) const;
     void setText(int index, std::string text) const;
     void setDirty(int index, bool dirty) const;
+    std::string data(int index) const;
+    void setData(int index, std::string data) const;
     TabBar pages(const std::string& name) const;
     static const char* kind() { return "tabbar"; }
     static bool accepts(const detail::Node& node);

@@ -858,6 +858,7 @@ ui.on("tabs", "close", [](int index) { std::printf("%d\n", index); });
 | `int TabBar::size() const` | Number of tabs |
 | `std::string TabBar::text(int) const`, `void TabBar::setText(int, std::string) const` | Text of a tab |
 | `void TabBar::setDirty(int, bool) const` | Shows or hides the dot of a tab |
+| `std::string TabBar::data(int) const`, `void TabBar::setData(int, std::string) const` | A string kept with the tab and not shown, such as a file path. Empty by default. It is removed with the tab. |
 | `TabBar TabBar::pages(const std::string& name) const` | Links the tab row to the [pages](#pages-linked-to-a-tab-row) with the id |
 
 | Item | Rule |
@@ -866,7 +867,7 @@ ui.on("tabs", "close", [](int index) { std::printf("%d\n", index); });
 | Selection after removing | Same as the page after closing for vector tabs. This applies to the close button and to `remove`. |
 | Callbacks | `ui.on(name, callback)` is called when the user selects another tab. `add`, `remove` and `setIndex` call no callback. |
 | Windows | Each call to `tabbar({...})` creates its own list. A [component](usage.md#components) attached to several windows gives each window its own tabs. |
-| Index outside the tabs | `remove`, `setIndex`, `text`, `setText` and `setDirty` do nothing, and `text` returns `""` |
+| Index outside the tabs | `remove`, `setIndex`, `text`, `setText`, `setDirty`, `data` and `setData` do nothing, and `text` and `data` return `""` |
 | Title bar | Same as `tabbar` with a variable |
 
 | Item | Rule |
