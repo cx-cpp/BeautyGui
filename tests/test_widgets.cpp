@@ -1242,6 +1242,81 @@ static void testGoToLine() {
     CHECK(empty.lineCount() == 0 && empty.line() == 0 && !empty.goToLine(1));
 }
 
+static std::vector<const TextCommand*> textsWith(Ui& ui, const std::string& part) {
+    ui.paint();
+    std::vector<const TextCommand*> out;
+    for (const TextCommand& t : ui.drawList().texts())
+        if (t.text.find(part) != std::string::npos) out.push_back(&t);
+    return out;
+}
+
+static void testWordWrap() {
+    Window window{"wrap", 600, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    auto box = textarea("", 4);
+    ui.add(column(box));
+    std::string longLine;
+    for (int i = 0; i < 30; ++i) longLine += "word" + std::to_string(i) + " ";
+    longLine += "END";
+    box.setText(longLine + "\nsecond");
+    CHECK(box.wraps());
+    CHECK(textsWith(ui, "END").size() == 1 && textsWith(ui, "END")[0]->text.find("word0") == std::string::npos);
+    int lines = box.lineCount();
+    box.setWrap(false);
+    CHECK(!box.wraps());
+    auto full = textsWith(ui, "word0");
+    CHECK(full.size() == 1 && full[0]->text == longLine && box.lineCount() == lines);
+    float left = full[0]->x;
+    CHECK(box.goToLine(1));
+    clickText(ui, "second");
+    press(ui, Key::Up);
+    press(ui, Key::End);
+    full = textsWith(ui, "word0");
+    CHECK(full.size() == 1 && full[0]->x < left - 100);
+    press(ui, Key::Home);
+    full = textsWith(ui, "word0");
+    CHECK(full.size() == 1 && full[0]->x == left);
+    Event wheel;
+    wheel.type = EventType::MouseWheel;
+    wheel.x = left + 20;
+    wheel.y = full[0]->y + 4;
+    wheel.dy = -3;
+    wheel.shift = true;
+    ui.handle(wheel);
+    full = textsWith(ui, "word0");
+    float scrolled = full[0]->x;
+    CHECK(scrolled < left);
+    send(ui, EventType::MouseDown, left + 2, full[0]->y + 4);
+    send(ui, EventType::MouseUp, left + 2, full[0]->y + 4);
+    typeText(ui, "#");
+    CHECK(box.text().find('#') > 4 && box.text().find('#') != std::string::npos);
+    box.undo();
+    float before_wheel = textsWith(ui, "word0")[0]->x;
+    wheel.shift = false;
+    ui.handle(wheel);
+    CHECK(textsWith(ui, "word0")[0]->x == before_wheel);
+    box.goToLine(2);
+    CHECK(box.find("END") && textsWith(ui, "END").size() == 1);
+    full = textsWith(ui, "END");
+    CHECK(full[0]->x < left);
+    box.setWrap(true);
+    CHECK(box.wraps() && textsWith(ui, "END").size() == 1 && textsWith(ui, "END")[0]->text.find("word0") == std::string::npos && textsWith(ui, "END")[0]->x == left);
+    CHECK(ui.setStyle("textarea { white-space: nowrap; }"));
+    TextArea fresh = textarea("", 3);
+    ui.add(fresh);
+    fresh.setText(longLine);
+    ui.paint();
+    CHECK(!fresh.wraps() && box.wraps());
+    fresh.setWrap(true);
+    ui.paint();
+    CHECK(fresh.wraps());
+    TextArea empty;
+    empty.setWrap(false);
+    CHECK(!empty.wraps());
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1272,6 +1347,7 @@ int main() {
     testReplace();
     testSelectedText();
     testGoToLine();
+    testWordWrap();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

@@ -5301,6 +5301,10 @@ int Node::caretLine() const { return 0; }
 
 bool Node::moveToLine(int) { return false; }
 
+void Node::setWrapping(bool) {}
+
+int Node::wrapping() const { return -1; }
+
 int Node::replaceAllText(const std::string&, const std::string&, const FindOptions&) { return 0; }
 
 bool Node::visibilityChanged() const { return visible_when && shown_visible != visible_when(); }
@@ -6859,13 +6863,17 @@ void Ui::handle(const Event& e) {
                 if (TabButton* button = tabButtonOf(pick(e.x, e.y))) button->requestClose();
             }
             break;
-        case EventType::MouseWheel:
-            if (float amount = -e.dy * kScrollStep;
-                listOpen() ? popup_->wheel(e.x, e.y, amount) : !dialogs_.empty() ? static_cast<DialogBox*>(dialogs_.back())->wheelLayer(e.x, e.y, amount) : !popupOpen() && wheelFloats(e.x, e.y, amount) ? true : !popupOpen() && root_->wheel(e.x, e.y, amount)) {
+        case EventType::MouseWheel: {
+            wheel_sideways = e.shift;
+            float amount = -e.dy * kScrollStep;
+            bool moved = listOpen() ? popup_->wheel(e.x, e.y, amount) : !dialogs_.empty() ? static_cast<DialogBox*>(dialogs_.back())->wheelLayer(e.x, e.y, amount) : !popupOpen() && wheelFloats(e.x, e.y, amount) ? true : !popupOpen() && root_->wheel(e.x, e.y, amount);
+            wheel_sideways = false;
+            if (moved) {
                 layout();
                 if (!pressed_) hover(e.x, e.y, false);
             }
             break;
+        }
         case EventType::Text:
             if (focused_ && !popupOpen()) {
                 focused_->insertText(e.text);
@@ -7627,6 +7635,12 @@ int TextArea::lineCount() const { return node() ? node()->textLines() : 0; }
 int TextArea::line() const { return node() ? node()->caretLine() : 0; }
 
 bool TextArea::goToLine(int n) const { return node() && node()->moveToLine(n); }
+
+void TextArea::setWrap(bool on) const {
+    if (node()) node()->setWrapping(on);
+}
+
+bool TextArea::wraps() const { return node() && node()->wrapping() == 1; }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 
