@@ -5301,6 +5301,10 @@ int Node::caretLine() const { return 0; }
 
 int Node::caretColumn() const { return 0; }
 
+void Node::setZoomPercent(int) {}
+
+int Node::zoomPercent() const { return 0; }
+
 bool Node::moveToLine(int) { return false; }
 
 void Node::setWrapping(bool) {}
@@ -7645,6 +7649,12 @@ void TextArea::setWrap(bool on) const {
 }
 
 bool TextArea::wraps() const { return node() && node()->wrapping() == 1; }
+
+void TextArea::setZoom(int percent) const {
+    if (node()) node()->setZoomPercent(percent);
+}
+
+int TextArea::zoom() const { return node() ? node()->zoomPercent() : 0; }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 

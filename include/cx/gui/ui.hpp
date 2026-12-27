@@ -247,6 +247,8 @@ public:
     bool goToLine(int n) const;
     void setWrap(bool on) const;
     bool wraps() const;
+    void setZoom(int percent) const;
+    int zoom() const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -510,6 +512,8 @@ public:
     virtual int textLines() const;
     virtual int caretLine() const;
     virtual int caretColumn() const;
+    virtual void setZoomPercent(int percent);
+    virtual int zoomPercent() const;
     virtual void setWrapping(bool on);
     virtual int wrapping() const;
     virtual bool moveToLine(int n);
