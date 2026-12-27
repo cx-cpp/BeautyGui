@@ -529,7 +529,7 @@ public:
         list.pushClip(left, rect.y + 1, innerWidth(), rect.height - 2);
         float from = textWidth(style, value_.substr(0, low()));
         float to = textWidth(style, value_.substr(0, high()));
-        bool selected = focused && low() != high();
+        bool selected = low() != high();
         if (selected) drawSelection(list, x + from, y - 2, to - from, height + 4);
         if (selected && select_.look.color && !text.empty()) {
             drawText(list, style, x, y, text, ink);
@@ -674,7 +674,7 @@ public:
             float y = rowY(k);
             if (y - (step - height) / 2 > top + innerHeight()) break;
             const Line& line = lines_[k];
-            if (focused && lo != hi && lo <= line.end && hi > line.start) {
+            if (lo != hi && lo <= line.end && hi > line.start) {
                 std::size_t from = std::max(lo, line.start);
                 std::size_t to = std::min(hi, line.end);
                 float x1 = xIn(k, from);
@@ -683,7 +683,7 @@ public:
                 if (x2 > x1) drawSelection(list, x1, y - (step - height) / 2, x2 - x1, step);
             }
             if (line.end > line.start) drawText(list, style, lineX(k), y, laid_.substr(line.start, line.end - line.start), ink);
-            if (focused && lo != hi && lo <= line.end && hi > line.start && select_.look.color && line.end > line.start) {
+            if (lo != hi && lo <= line.end && hi > line.start && select_.look.color && line.end > line.start) {
                 float x1 = xIn(k, std::max(lo, line.start));
                 float x2 = xIn(k, std::min(hi, line.end));
                 list.pushClip(x1, y - (step - height) / 2, x2 - x1, step);
