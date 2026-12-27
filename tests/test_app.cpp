@@ -91,7 +91,7 @@ static void testOpenFromCallback() {
     main.every(5, [&] {
         if (opened == 0) {
             Ui& second = app.open("open-second", 200, 120);
-            second.add(label("second"));
+            second.add(label({}, "second"));
             second.onClose([&] { second_closed = true; });
             ++opened;
             return;
@@ -234,7 +234,7 @@ static void testStateFreedOnClose() {
     std::vector<std::string> names{"a", "b"};
     Ui& doc = app.open("state-doc", 200, 120);
     doc.add(
-        column(
+        column({}, 
             textarea("", *text),
             input("", *text),
             label("", *text),

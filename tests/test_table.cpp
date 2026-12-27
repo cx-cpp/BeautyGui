@@ -23,7 +23,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -37,19 +37,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -64,13 +64,13 @@ static void twice(Ui& ui, float x, float y) {
     e.y = y;
     e.button = MouseButton::Left;
     e.clicks = 2;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
     mouse(ui, EventType::MouseUp, x, y);
 }
 
 static std::optional<TextCommand> text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return t;
     return std::nullopt;
 }
@@ -88,9 +88,9 @@ struct Fixture {
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column(table(row, {"Name", "Size"}, rows, 3, [this] { ++changes; }, [this] { ++opens; })));
+        ui.add(column({}, table(row, {"Name", "Size"}, rows, 3, [this] { ++changes; }, [this] { ++opens; })));
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 };
 
@@ -113,9 +113,9 @@ static void testSelect() {
     key(f.ui, Key::G);
     CHECK(f.row == 2);
     f.row = 3;
-    CHECK(f.ui.needsRedraw() && text(f.ui, "delta"));
+    CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "delta"));
     f.rows.push_back({"epsilon", "7"});
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     key(f.ui, Key::End);
     CHECK(f.row == 4 && text(f.ui, "epsilon"));
 }
@@ -142,7 +142,7 @@ static void testResize() {
     float before = text(f.ui, "Size")->x;
     float edge = before - 10;
     mouse(f.ui, EventType::MouseMove, edge - 1, 10);
-    CHECK(f.ui.cursor() == Cursor::ResizeX);
+    CHECK(UiAccess::cursor(f.ui) == Cursor::ResizeX);
     mouse(f.ui, EventType::MouseDown, edge - 1, 10);
     mouse(f.ui, EventType::MouseMove, edge + 59, 10);
     mouse(f.ui, EventType::MouseUp, edge + 59, 10);
@@ -159,7 +159,7 @@ static void testStyle() {
     CHECK(text(f.ui, "Name")->color == (Color{0, 255, 0, 255}) && text(f.ui, "beta")->color == (Color{255, 255, 0, 255}));
     bool red = false;
     bool blue = false;
-    for (const RectCommand& r : f.ui.drawList().rects()) {
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) {
         red = red || r.color == (Color{255, 0, 0, 255});
         blue = blue || (r.color == (Color{0, 0, 255, 255}) && r.height >= 36);
     }

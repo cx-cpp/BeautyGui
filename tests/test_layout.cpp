@@ -26,7 +26,7 @@ static void lay(Node& root, const TextStyle& style = {}) {
 }
 
 static void testRow() {
-    NodePtr root = row(button("A", nullptr), button("B", nullptr), button("C", nullptr));
+    NodePtr root = row({}, button({}, "A", nullptr), button({}, "B", nullptr), button({}, "C", nullptr));
     lay(*root);
     CHECK(is(*root, 8, 8, 160 * 3 + 16, 28));
     CHECK(is(*root->children[0], 8, 8, 160, 28));
@@ -36,7 +36,7 @@ static void testRow() {
 
 static void testRowInColumn() {
     bool flag = false;
-    NodePtr root = column(row(button("A", nullptr), button("B", nullptr)), checkbox("C", flag));
+    NodePtr root = column({}, row({}, button({}, "A", nullptr), button({}, "B", nullptr)), checkbox("C", flag));
     lay(*root);
     CHECK(is(*root, 8, 8, 328, 28 + 8 + 28));
     CHECK(is(*root->children[0], 8, 8, 328, 28));
@@ -46,7 +46,7 @@ static void testRowInColumn() {
 }
 
 static void testColumnInRow() {
-    NodePtr root = row(column(button("A", nullptr), button("B", nullptr)), button("C", nullptr));
+    NodePtr root = row({}, column({}, button({}, "A", nullptr), button({}, "B", nullptr)), button({}, "C", nullptr));
     lay(*root);
     CHECK(is(*root, 8, 8, 160 + 8 + 160, 64));
     CHECK(is(*root->children[0], 8, 8, 160, 64));
@@ -56,7 +56,7 @@ static void testColumnInRow() {
 }
 
 static void testDeep() {
-    NodePtr root = column(row(column(button("A", nullptr), button("B", nullptr)), button("C", nullptr)), button("D", nullptr));
+    NodePtr root = column({}, row({}, column({}, button({}, "A", nullptr), button({}, "B", nullptr)), button({}, "C", nullptr)), button({}, "D", nullptr));
     lay(*root);
     CHECK(is(*root, 8, 8, 328, 64 + 8 + 28));
     CHECK(is(*root->children[0]->children[0]->children[0], 8, 8, 160, 28));
@@ -64,20 +64,20 @@ static void testDeep() {
     CHECK(is(*root->children[0]->children[1], 176, 8, 160, 28));
     CHECK(is(*root->children[1], 8, 80, 160, 28));
 
-    NodePtr nested = button("X", nullptr);
-    for (int i = 0; i < 50; ++i) nested = (i % 2 == 0) ? row(std::move(nested)) : column(std::move(nested));
+    NodePtr nested = button({}, "X", nullptr);
+    for (int i = 0; i < 50; ++i) nested = (i % 2 == 0) ? row({}, std::move(nested)) : column({}, std::move(nested));
     lay(*nested);
     CHECK(is(*nested, 8, 8, 160, 28));
 }
 
 static void testEmpty() {
-    NodePtr r = row();
-    NodePtr c = column();
+    NodePtr r = row({});
+    NodePtr c = column({});
     lay(*r);
     lay(*c);
     CHECK(is(*r, 8, 8, 0, 0));
     CHECK(is(*c, 8, 8, 0, 0));
-    NodePtr one = row(row());
+    NodePtr one = row({}, row({}));
     lay(*one);
     CHECK(is(*one, 8, 8, 0, 0));
 }
@@ -91,7 +91,7 @@ static void testFont() {
     Font font;
     CHECK(font.load(path));
     TextStyle style{&font, 16};
-    NodePtr root = row(button("Hi", nullptr), button("Open", nullptr));
+    NodePtr root = row({}, button({}, "Hi", nullptr), button({}, "Open", nullptr));
     lay(*root, style);
     float w1 = font.measure("Hi", 16) + 24;
     float w2 = font.measure("Open", 16) + 24;
@@ -118,8 +118,8 @@ static Event mouse(EventType type, float x, float y) {
 }
 
 static void click(Ui& ui, float x, float y) {
-    ui.handle(mouse(EventType::MouseDown, x, y));
-    ui.handle(mouse(EventType::MouseUp, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseDown, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseUp, x, y));
 }
 
 static void testClicks() {
@@ -130,9 +130,9 @@ static void testClicks() {
     int b = 0;
     int c = 0;
     int d = 0;
-    ui.add(column(row(button("A", [&] { ++a; }), button("B", [&] { ++b; }), button("C", [&] { ++c; })), button("D", [&] { ++d; })));
-    ui.paint();
-    CHECK(ui.drawList().rects().size() == 8);
+    ui.add(column({}, row({}, button("A", [&] { ++a; }), button("B", [&] { ++b; }), button("C", [&] { ++c; })), button("D", [&] { ++d; })));
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).rects().size() == 8);
 
     click(ui, 88, 22);
     CHECK(a == 1 && b == 0 && c == 0 && d == 0);
@@ -150,10 +150,10 @@ static void testClicks() {
     click(ui, 300, 58);
     CHECK(a == 1 && b == 1 && c == 1 && d == 1);
 
-    ui.handle(mouse(EventType::MouseDown, 88, 22));
-    ui.handle(mouse(EventType::MouseUp, 256, 22));
+    UiAccess::handle(ui, mouse(EventType::MouseDown, 88, 22));
+    UiAccess::handle(ui, mouse(EventType::MouseUp, 256, 22));
     CHECK(a == 1 && b == 1);
-    CHECK(ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(ui));
 }
 
 static void testPaintOrder() {
@@ -161,9 +161,9 @@ static void testPaintOrder() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     bool flag = true;
-    ui.add(row(button("A", nullptr), column(button("B", nullptr), checkbox("C", flag))));
-    ui.paint();
-    const auto& r = ui.drawList().rects();
+    ui.add(row({}, button({}, "A", nullptr), column({}, button({}, "B", nullptr), checkbox("C", flag))));
+    UiAccess::paint(ui);
+    const auto& r = UiAccess::drawList(ui).rects();
     CHECK(r.size() == 7);
     CHECK(r[0].x == 8 && r[0].y == 8);
     CHECK(r[2].x == 176 && r[2].y == 8);

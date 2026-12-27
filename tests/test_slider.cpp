@@ -27,7 +27,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void key(Ui& ui, Key k, bool shift = false) {
@@ -35,11 +35,11 @@ static void key(Ui& ui, Key k, bool shift = false) {
     e.type = EventType::KeyDown;
     e.key = k;
     e.shift = shift;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static const RectCommand* box(const Ui& ui, float x, float y, float width, float height) {
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (near(r.x, x) && near(r.y, y) && near(r.width, width) && near(r.height, height)) return &r;
     return nullptr;
 }
@@ -64,7 +64,7 @@ struct Fixture {
         ui.add(enabled(on, slider(whole, 0, 10)));
         ui.add(progress(at, 0, length));
         CHECK(ui.setStyle(kSheet));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 };
 
@@ -80,7 +80,7 @@ static void testMouse() {
     mouse(f.ui, EventType::MouseDown, 27 + 80, 17);
     CHECK(near(f.volume, 80));
     CHECK(f.changes == 1);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     mouse(f.ui, EventType::MouseMove, 27 + 30, 200);
     CHECK(near(f.volume, 30));
     mouse(f.ui, EventType::MouseMove, -500, 17);
@@ -101,7 +101,7 @@ static void testMouse() {
     CHECK(f.whole == 5);
     mouse(f.ui, EventType::MouseUp, 27 + 46, 49);
     f.on = false;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     mouse(f.ui, EventType::MouseDown, 27, 49);
     mouse(f.ui, EventType::MouseUp, 27, 49);
     CHECK(f.whole == 5);
@@ -133,27 +133,27 @@ static void testKeys() {
 
 static void testValues() {
     Fixture f;
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     const RectCommand* fill = box(f.ui, 20, 72, 50, 10);
     CHECK(fill && fill->color == (Color{0, 0, 255, 255}));
     f.at = 100;
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     CHECK(box(f.ui, 20, 72, 100, 10));
     f.length = 400;
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     CHECK(box(f.ui, 20, 72, 50, 10));
     f.at = 1000;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.at = 2000;
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.length = 0;
     f.at = std::numeric_limits<double>::quiet_NaN();
-    f.ui.paint();
-    CHECK(!f.ui.needsRedraw());
+    UiAccess::paint(f.ui);
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.volume = -5;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(box(f.ui, 20, 16, 14, 14));
 }
 
@@ -162,9 +162,9 @@ static void testFlex() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     int value = 0;
-    ui.add(row(slider(value, -10, 10), progress(value, -10, 10)));
+    ui.add(row({}, slider(value, -10, 10), progress(value, -10, 10)));
     CHECK(ui.setStyle("window { padding: 0; align-items: stretch; } row { gap: 0; } slider, progress { flex: 1; height: 8px; border-radius: 0; background: #010203; }"));
-    ui.paint();
+    UiAccess::paint(ui);
     const RectCommand* first = box(ui, 0, 0, 150, 8);
     CHECK(first && !first->shape.rounded());
     CHECK(box(ui, 150, 0, 150, 8));

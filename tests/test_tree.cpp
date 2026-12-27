@@ -23,7 +23,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -37,19 +37,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -57,8 +57,8 @@ static bool shows(Ui& ui, const std::string& s) {
 static Font font;
 
 static std::optional<TextCommand> text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return t;
     return std::nullopt;
 }
@@ -71,7 +71,7 @@ static void twice(Ui& ui, float x, float y) {
     e.y = y;
     e.button = MouseButton::Left;
     e.clicks = 2;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
     mouse(ui, EventType::MouseUp, x, y);
 }
 
@@ -86,9 +86,9 @@ struct Fixture {
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column(tree(picked, items, 6, [this] { ++changes; }, [this] { ++opens; })));
+        ui.add(column({}, tree(picked, items, 6, [this] { ++changes; }, [this] { ++opens; })));
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 };
 
@@ -127,11 +127,11 @@ static void testTree() {
     key(f.ui, Key::R);
     CHECK(f.picked == 6);
     f.items.push_back({"extra"});
-    CHECK(f.ui.needsRedraw() && text(f.ui, "extra"));
+    CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "extra"));
     key(f.ui, Key::End);
     CHECK(f.picked == 7);
     f.items[0].open = true;
-    CHECK(f.ui.needsRedraw() && text(f.ui, "main"));
+    CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "main"));
 }
 
 static void testStyle() {

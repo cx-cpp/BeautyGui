@@ -229,22 +229,22 @@ static void testUi(const std::string& latin) {
     Ui ui(window, renderer);
     Font font;
     CHECK(font.load(latin));
-    bool flag = false;
     int clicks = 0;
 
-    ui.add(column(button("Hi", [&] { ++clicks; }), checkbox("Ok", flag)));
-    ui.paint();
-    CHECK(ui.drawList().texts().empty());
-    CHECK(ui.drawList().rects().size() == 4);
+    ui.add(column({}, button({"hi", nullptr, nullptr}, "Hi", nullptr), checkbox({"ok", nullptr}, "Ok", false)));
+    ui.onClick("hi", [&clicks](Ui&) { ++clicks; });
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).texts().empty());
+    CHECK(UiAccess::drawList(ui).rects().size() == 4);
 
     ui.setFont(font, 16);
-    CHECK(ui.needsRedraw());
-    ui.paint();
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
 
     float hi = font.measure("Hi", 16);
     float ok = font.measure("Ok", 16);
-    const auto& rects = ui.drawList().rects();
-    const auto& texts = ui.drawList().texts();
+    const auto& rects = UiAccess::drawList(ui).rects();
+    const auto& texts = UiAccess::drawList(ui).texts();
     CHECK(rects.size() == 4);
     CHECK(texts.size() == 2);
     CHECK(near(rects[0].width, hi + 24) && near(rects[0].height, 28));
@@ -254,16 +254,16 @@ static void testUi(const std::string& latin) {
     CHECK(near(texts[0].x, 20) && near(texts[0].y, 14));
     CHECK(texts[1].text == "Ok");
     CHECK(near(texts[1].x, 8 + 4 + 16 + 8) && near(texts[1].y, 44 + 6));
-    CHECK(ui.drawList().items().size() == 6);
+    CHECK(UiAccess::drawList(ui).items().size() == 6);
 
-    CHECK(!ui.needsRedraw());
-    ui.handle(mouse(EventType::MouseDown, 20, 20));
-    ui.handle(mouse(EventType::MouseUp, 20, 20));
+    CHECK(!UiAccess::needsRedraw(ui));
+    UiAccess::handle(ui, mouse(EventType::MouseDown, 20, 20));
+    UiAccess::handle(ui, mouse(EventType::MouseUp, 20, 20));
     CHECK(clicks == 1);
-    ui.handle(mouse(EventType::MouseDown, 20, 50));
-    ui.handle(mouse(EventType::MouseUp, 20, 50));
-    CHECK(flag);
-    ui.paint();
+    UiAccess::handle(ui, mouse(EventType::MouseDown, 20, 50));
+    UiAccess::handle(ui, mouse(EventType::MouseUp, 20, 50));
+    CHECK(ui.getChecked("ok"));
+    UiAccess::paint(ui);
 
     bool changed = false;
     for (int y = 8; y < 36 && !changed; ++y)
@@ -277,9 +277,9 @@ static void testUi(const std::string& latin) {
     CHECK(changed);
 
     ui.setFont(font, 32);
-    ui.paint();
-    CHECK(near(ui.drawList().rects()[0].height, 44));
-    CHECK(near(ui.drawList().rects()[0].width, font.measure("Hi", 32) + 24));
+    UiAccess::paint(ui);
+    CHECK(near(UiAccess::drawList(ui).rects()[0].height, 44));
+    CHECK(near(UiAccess::drawList(ui).rects()[0].width, font.measure("Hi", 32) + 24));
     (void)ok;
 
     Window bad_window("bad", 100, 100);
@@ -287,10 +287,10 @@ static void testUi(const std::string& latin) {
     Ui bad_ui(bad_window, bad_renderer);
     Font unloaded;
     bad_ui.setFont(unloaded, 16);
-    bad_ui.add(button("X", nullptr));
-    bad_ui.paint();
-    CHECK(bad_ui.drawList().texts().empty());
-    CHECK(near(bad_ui.drawList().rects()[0].width, 160));
+    bad_ui.add(button({}, "X", nullptr));
+    UiAccess::paint(bad_ui);
+    CHECK(UiAccess::drawList(bad_ui).texts().empty());
+    CHECK(near(UiAccess::drawList(bad_ui).rects()[0].width, 160));
 }
 
 static void testLabelText() {
@@ -300,20 +300,17 @@ static void testLabelText() {
     Font font;
     CHECK(font.load(kLatin));
     ui.setFont(font, 16);
-    int clicks = 9;
-    int hits = 0;
-    double ratio = 0.5;
-    ui.add(row(label("Clicked ", clicks, " times, ", ratio), button("Go", [&] { ++hits; })));
-    ui.paint();
-    const auto& t = ui.drawList().texts();
+    ui.add(row({}, label({"count", nullptr}, "Clicked 9 times, 0.5"), button({}, "Go", nullptr)));
+    UiAccess::paint(ui);
+    const auto& t = UiAccess::drawList(ui).texts();
     CHECK(t.size() == 2);
     CHECK(t[0].text == "Clicked 9 times, 0.5");
     CHECK(t[0].x == 8 && t[0].y == t[1].y);
-    float before = ui.drawList().rects()[0].x;
-    clicks = 1000;
-    ui.paint();
-    CHECK(ui.drawList().texts()[0].text == "Clicked 1000 times, 0.5");
-    CHECK(ui.drawList().rects()[0].x > before);
+    float before = UiAccess::drawList(ui).rects()[0].x;
+    ui.change("count", "Clicked 1000 times, 0.5");
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).texts()[0].text == "Clicked 1000 times, 0.5");
+    CHECK(UiAccess::drawList(ui).rects()[0].x > before);
 }
 
 int main() {

@@ -20,7 +20,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -34,19 +34,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool repeat = false) {
     e.key = k;
     e.shift = shift;
     e.repeat = repeat;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static const RectCommand* find(Ui& ui, float x, float y, float w, float h) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.x == x && r.y == y && r.width == w && r.height == h) return &r;
     return nullptr;
 }
 
 static const RectCommand* ringAt(Ui& ui, float x, float y) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.x == x && r.y == y && r.width == 16 && r.height == 16 && r.shape.outlined()) return &r;
     return nullptr;
 }
@@ -65,8 +65,8 @@ struct Fixture {
     bool on = true;
 
     Fixture() {
-        ui.add(column(radio("Low", quality, 0), radio("Medium", quality, 1), radio("High", quality, 2, [this] { ++highs; }), row(radio("Light", theme, 0), enabled(on, radio("Dark", theme, 1)))));
-        ui.paint();
+        ui.add(column({}, radio("Low", quality, 0), radio("Medium", quality, 1), radio("High", quality, 2, [this] { ++highs; }), row({}, radio("Light", theme, 0), enabled(on, radio("Dark", theme, 1)))));
+        UiAccess::paint(ui);
     }
 };
 
@@ -89,9 +89,9 @@ static void testClick() {
     Fixture f;
     click(f.ui, 20, 94);
     CHECK(f.quality == 2 && f.highs == 1);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(dot(f.ui, 86) && !dot(f.ui, 50));
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     click(f.ui, 100, 94);
     CHECK(f.quality == 2 && f.highs == 1);
     click(f.ui, 20, 22);
@@ -107,14 +107,14 @@ static void testClick() {
 static void testCodeChange() {
     Fixture f;
     f.quality = 2;
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(dot(f.ui, 86) && !dot(f.ui, 50));
     CHECK(f.highs == 0);
     f.quality = 7;
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(!dot(f.ui, 14) && !dot(f.ui, 50) && !dot(f.ui, 86));
     f.quality = -1;
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
 }
 
 static void testKeys() {
@@ -155,7 +155,7 @@ static void testKeys() {
 static void testDisabled() {
     Fixture f;
     f.on = false;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     click(f.ui, 190, 130);
     CHECK(f.theme == 0);
     const RectCommand* r = ringAt(f.ui, 180, 122);
@@ -201,8 +201,8 @@ static void testHover() {
     Fixture f;
     mouse(f.ui, EventType::MouseMove, 20, 22);
     bool filled = false;
-    f.ui.paint();
-    for (const RectCommand& r : f.ui.drawList().rects())
+    UiAccess::paint(f.ui);
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects())
         if (r.x == 12 && r.y == 14 && r.width == 16 && r.shape.outlined() && r.color == (Color{107, 114, 128, 255})) filled = true;
     CHECK(filled);
 }
@@ -216,16 +216,16 @@ static void testGap() {
     int v = 0;
     ui.add(radio("Low", v, 0));
     ui.setFont(font, 16);
-    ui.paint();
-    CHECK(ui.drawList().texts().size() == 1 && ui.drawList().texts()[0].x == 36);
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).texts().size() == 1 && UiAccess::drawList(ui).texts()[0].x == 36);
     CHECK(ui.setStyle("radio{gap:6px}"));
-    ui.paint();
-    CHECK(ui.drawList().texts().size() == 1 && ui.drawList().texts()[0].x == 34);
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).texts().size() == 1 && UiAccess::drawList(ui).texts()[0].x == 34);
 }
 
 static const RectCommand* fill(Ui& ui, float x, float y, Color c) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.x == x && r.y == y && r.width == 400 && r.height == 40 && !r.shape.outlined() && r.color == c) return &r;
     return nullptr;
 }
@@ -238,14 +238,14 @@ static void testWidget() {
     int changes = 0;
     bool pressed = false;
     bool off = false;
-    ui.add(column(
-        radio(value, 1, column(label("")).style("box")),
-        radio(value, 2, column(button("in", [&] { pressed = true; })).style("box"), [&] { ++changes; }),
+    ui.add(column({}, 
+        radio(value, 1, column({}, label({}, "")).style("box")),
+        radio(value, 2, column({}, button("in", [&] { pressed = true; })).style("box"), [&] { ++changes; }),
         radio("Text", value, 3),
-        enabled(off, radio(value, 4, column(label("")).style("box")))
+        enabled(off, radio(value, 4, column({}, label({}, "")).style("box")))
     ));
     ui.setStyle("window { padding: 0; } column { gap: 0; } .box { width: 100px; height: 30px; } radioitem { padding: 5px; border-radius: 0; } radioitem:checked { background: #ff0000; } radioitem:hover { background: #00ff00; }");
-    CHECK(ui.styleError().empty());
+    CHECK(ui.getError().empty());
     Color red{255, 0, 0, 255};
     Color green{0, 255, 0, 255};
     CHECK(fill(ui, 0, 0, red));

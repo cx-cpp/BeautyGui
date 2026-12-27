@@ -36,14 +36,14 @@ static void send(Ui& ui, EventType type, float x = 0, float y = 0) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void typeText(Ui& ui, const std::string& text) {
     Event e;
     e.type = EventType::Text;
     e.text = text;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void press(Ui& ui, Key k, bool ctrl = false, bool shift = false) {
@@ -52,12 +52,12 @@ static void press(Ui& ui, Key k, bool ctrl = false, bool shift = false) {
     e.key = k;
     e.ctrl = ctrl;
     e.shift = shift;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static const TextCommand* findText(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return &t;
     return nullptr;
 }
@@ -73,15 +73,15 @@ static void clickText(Ui& ui, const std::string& s) {
 }
 
 static NodePtr menuPart() {
-    return menuBar(
-        menu("File",
-             item("Save").id("save").shortcut("Ctrl+S"),
-             item("Open").id("open")),
-        menu("View", check("Word wrap", true).id("word-wrap")));
+    return menuBar({}, 
+        menu({}, "File",
+             item({}, "Save", nullptr).id("save").shortcut("Ctrl+S"),
+             item({}, "Open", nullptr).id("open")),
+        menu({}, "View", check("Word wrap", true).id("word-wrap")));
 }
 
 static NodePtr bodyPart() {
-    return column(
+    return column({}, 
         textarea("Type here").id("editor"),
         input("Name").id("name"),
         combo({"Small", "Large"}, 1).id("size"),
@@ -90,8 +90,8 @@ static NodePtr bodyPart() {
         spin(0.0, 1.0, 0.5, 0.1).id("ratio"),
         checkbox("Bold").id("bold"),
         toggle("Dark", true).id("dark"),
-        button("Go").id("go"),
-        button("Styled").style("#styled"));
+        button({}, "Go", nullptr).id("go"),
+        button({}, "Styled", nullptr).style("#styled"));
 }
 
 static void testOwnedValues() {
@@ -114,8 +114,8 @@ static void testOwnedValues() {
     volume.setValue(70.4);
     CHECK(volume.value() == 70);
     CHECK(ratio.value() == 0.25);
-    ui.setMenuBar(menuBar(menu("View", wrap)));
-    ui.add(column(edit, size, volume, ratio, bold));
+    ui.add(menuBar({}, menu({}, "View", wrap)));
+    ui.add(column({}, edit, size, volume, ratio, bold));
     CHECK(findText(ui, "hello") && findText(ui, "Large"));
     clickText(ui, "Bold");
     CHECK(bold.checked());
@@ -158,7 +158,7 @@ static void testFindAndOn() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    ui.setMenuBar(menuPart());
+    ui.add(menuPart());
     ui.add(bodyPart());
     CHECK(ui.setStyle("#editor { color: #ff0000; }"));
     auto editor = ui.find<TextArea>("editor");
@@ -175,11 +175,11 @@ static void testFindAndOn() {
     CHECK(ui.find<Input>("name"));
     CHECK(ui.find("go"));
     CHECK(ui.find("styled"));
-    CHECK(ui.idError().empty());
+    CHECK(ui.getError().empty());
     CHECK(!ui.find<Combo>("editor"));
-    CHECK(ui.idError().find("'editor' is a textarea, not a combo") != std::string::npos);
+    CHECK(ui.getError().find("'editor' is a textarea, not a combo") != std::string::npos);
     CHECK(!ui.find<TextArea>("missing"));
-    CHECK(ui.idError().find("no widget has the id 'missing'") != std::string::npos);
+    CHECK(ui.getError().find("no widget has the id 'missing'") != std::string::npos);
 
     std::vector<std::string> ran;
     ui.on("save", [&] { ran.push_back("save"); });
@@ -187,8 +187,8 @@ static void testFindAndOn() {
     ui.on("bold", [&] { ran.push_back("bold"); });
     ui.on("name", "submit", [&] { ran.push_back("submit"); });
     ui.on("go", "hover", [&] { ran.push_back("never"); });
-    CHECK(ui.idError().find("unknown event 'hover'") != std::string::npos);
-    ui.paint();
+    CHECK(ui.getError().find("unknown event 'hover'") != std::string::npos);
+    UiAccess::paint(ui);
     press(ui, Key::S, true);
     clickText(ui, "Go");
     clickText(ui, "Bold");
@@ -203,8 +203,8 @@ static void testDuplicateIds() {
     Window window("dupe", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    ui.add(column(button("A").id("x"), button("B").id("x")));
-    CHECK(ui.idError().find("the id 'x' is used by 2 widgets") != std::string::npos);
+    ui.add(column({}, button({}, "A", nullptr).id("x"), button({}, "B", nullptr).id("x")));
+    CHECK(ui.getError().find("the id 'x' is used by 2 widgets") != std::string::npos);
     CHECK(!ui.find("x"));
 }
 
@@ -216,7 +216,7 @@ static void testBoundStillWorks() {
     bool flag = false;
     int index = 0;
     std::vector<std::string> names{"a", "b"};
-    ui.add(column(textarea("t", text).id("t"), checkbox("c", flag).id("c"), combo(index, names).id("k")));
+    ui.add(column({}, textarea("t", text).id("t"), checkbox("c", flag).id("c"), combo(index, names).id("k")));
     ui.find<TextArea>("t").setText("changed");
     ui.find<Check>("c").setChecked(true);
     ui.find<Combo>("k").setIndex(1);
@@ -224,7 +224,7 @@ static void testBoundStillWorks() {
 }
 
 static void notepad(Ui& ui) {
-    ui.setMenuBar(menuPart());
+    ui.add(menuPart());
     ui.add(bodyPart());
 }
 
@@ -262,12 +262,12 @@ static void testItemsOn() {
     ui.setFont(font, 16);
     std::vector<std::string> recent{"a.txt", "R&D.txt"};
     std::vector<std::string> picked;
-    ui.setMenuBar(menuBar(menu("File", menu("Recent", items(recent).id("recent")), item("Quit").id("quit"))));
+    ui.add(menuBar({}, menu({}, "File", menu({}, "Recent", items(recent).id("recent")), item({}, "Quit", nullptr).id("quit"))));
     ui.on("recent", [&](const std::string& path) { picked.push_back(path); });
     ui.on("recent", [&](const std::string& path) { picked.push_back("again " + path); });
     ui.on("quit", [&](const std::string&) { picked.push_back("never"); });
-    CHECK(ui.idError().find("'quit' does not pass text") != std::string::npos);
-    ui.paint();
+    CHECK(ui.getError().find("'quit' does not pass text") != std::string::npos);
+    UiAccess::paint(ui);
     clickText(ui, "File");
     clickText(ui, "Recent");
     CHECK(findText(ui, "R&D.txt"));
@@ -294,8 +294,8 @@ static void testOpenNew() {
     CHECK(built == 2 && app.windows() == 3);
     Ui& second = *made.back();
     CHECK(&second != &first && second.find<TextArea>("editor"));
-    std::string a = first.windowState();
-    std::string b = second.windowState();
+    std::string a = first.getWindowState();
+    std::string b = second.getWindowState();
     int ax = 0, ay = 0, aw = 0, ah = 0, bx = 0, by = 0, bw = 0, bh = 0, m = 0;
     CHECK(std::sscanf(a.c_str(), "%d %d %d %d %d", &ax, &ay, &aw, &ah, &m) == 5);
     CHECK(std::sscanf(b.c_str(), "%d %d %d %d %d", &bx, &by, &bw, &bh, &m) == 5);
@@ -313,10 +313,10 @@ static void testOpenNew() {
 static Component testMenubar(std::vector<std::string>& ran) {
     return Component(
         [] {
-            return menuBar(
-                menu("File",
-                     item("New Window").id("new-window"),
-                     item("Close").id("close"))
+            return menuBar({}, 
+                menu({}, "File",
+                     item({}, "New Window", nullptr).id("new-window"),
+                     item({}, "Close", nullptr).id("close"))
             );
         },
         [&ran](Ui& ui) {
@@ -333,8 +333,8 @@ static void testComponents() {
         App app;
         Ui& first = app.open("parts-a", 300, 200);
         app.add(testMenubar(ran));
-        app.add(Component([] { return statusbar("Ready"); }));
-        app.add(Component([] { return label("Body").id("body"); }));
+        app.add(Component([] { return statusBar({}, "Ready"); }));
+        app.add(Component([] { return label({}, "Body").id("body"); }));
         CHECK(ran.size() == 1);
         CHECK(first.find("new-window") && first.find("body"));
         CHECK(first.openNew());
@@ -348,7 +348,7 @@ static void testComponents() {
         App app;
         int built = 0;
         app.add(Component(
-            [] { return menuBar(menu("File", item("Close").id("close"))); },
+            [] { return menuBar({}, menu({}, "File", item({}, "Close", nullptr).id("close"))); },
             [&built](Ui& ui) {
                 ++built;
                 int count = 0;
@@ -375,9 +375,9 @@ static void testAppSettings() {
         App notepad("Notepad", 400, 300);
         CHECK(notepad.watchStyle("app_style_test.css"));
         int opened = 0;
-        notepad.add(Component([] { return button("Go"); }, [&](Ui& ui) {
+        notepad.add(Component([] { return button({}, "Go", nullptr); }, [&](Ui& ui) {
             ++opened;
-            CHECK(ui.styleError().empty());
+            CHECK(ui.getError().empty());
             if (opened == 1) {
                 int count = 0;
                 SDL_Window** windows = SDL_GetWindows(&count);
@@ -398,15 +398,15 @@ static void testAppSettings() {
         App app;
         Ui& ui = app.open("styled", 200, 100);
         CHECK(!app.loadStyle("no_such_style.css"));
-        CHECK(app.styleError().find("no_such_style.css") != std::string::npos);
-        CHECK(ui.styleError() == app.styleError());
+        CHECK(app.getError().find("no_such_style.css") != std::string::npos);
+        CHECK(ui.getError() == app.getError());
     }
 }
 
 static Component titlePart() {
     return Component(
         [] {
-            return titleBar(
+            return titleBar({}, 
                 icon("file"),
                 tabbar({"Untitled"}).id("tabs"),
                 button(icon("plus")).id("new-tab")
@@ -420,9 +420,9 @@ static Component titlePart() {
 }
 
 static void middleClickText(Ui& ui, const std::string& s, int nth = 0) {
-    ui.paint();
+    UiAccess::paint(ui);
     const TextCommand* t = nullptr;
-    for (const TextCommand& c : ui.drawList().texts())
+    for (const TextCommand& c : UiAccess::drawList(ui).texts())
         if (c.text == s && nth-- == 0) {
             t = &c;
             break;
@@ -434,9 +434,9 @@ static void middleClickText(Ui& ui, const std::string& s, int nth = 0) {
     e.y = t->y + 4;
     e.button = MouseButton::Middle;
     e.type = EventType::MouseDown;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
     e.type = EventType::MouseUp;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void testOwnedTabBar() {
@@ -497,11 +497,11 @@ static void testOwnedTabBar() {
     std::vector<std::string> names{"p", "q"};
     int page = 0;
     first.add(tabbar(page, names, [](std::string& n) { return tab(n); }).id("bound"));
-    CHECK(!first.find<TabBar>("bound") && first.idError().find("'bound' is a tabs, not a tabbar") != std::string::npos);
+    CHECK(!first.find<TabBar>("bound") && first.getError().find("'bound' is a tabs, not a tabbar") != std::string::npos);
     first.on("new-tab", "close", [](int) {});
     first.on("tabs", "click", [](int) {});
-    CHECK(first.idError().find("'new-tab' has no tabs to close") != std::string::npos);
-    CHECK(first.idError().find("only close for tab rows and change and zoom for pages do") != std::string::npos);
+    CHECK(first.getError().find("'new-tab' has no tabs to close") != std::string::npos);
+    CHECK(first.getError().find("only close for tab rows and change and zoom for pages do") != std::string::npos);
     clickText(second, "Untitled");
     CHECK(b.size() == 1);
     first.every(5, [&] { app.quit(); });
@@ -513,9 +513,9 @@ static void testLinkedPages() {
     std::vector<Ui*> opened;
     app.add(Component(
         [] {
-            return titleBar(
+            return titleBar({}, 
                 tabbar({"Untitled"}).pages("documents").id("tabs"),
-                button("New").id("new-tab")
+                button({}, "New", nullptr).id("new-tab")
             );
         },
         [](Ui& ui) {
@@ -564,15 +564,15 @@ static void testLinkedPages() {
     CHECK(documents.size() == 1 && !one && documents.current<TextArea>().text() == "second" && findText(first, "second"));
     tabs.remove(0);
     CHECK(documents.size() == 0 && !documents.current<TextArea>() && two);
-    first.paint();
+    UiAccess::paint(first);
     CHECK(!two);
     tabs.add("c.txt");
     CHECK(documents.size() == 1 && documents.current<TextArea>().text().empty());
-    CHECK(!documents.at<Input>(0) && first.idError().find("page 0 of 'documents' is a textarea, not a input") != std::string::npos);
+    CHECK(!documents.at<Input>(0) && first.getError().find("page 0 of 'documents' is a textarea, not a input") != std::string::npos);
     first.add(tabbar({"x"}).pages("missing").id("lonely"));
     first.add(tabbar({"y"}).pages("tabs").id("wrong"));
-    CHECK(first.idError().find("no widget has the id 'missing'") != std::string::npos);
-    CHECK(first.idError().find("'tabs' is a tabs, not a pages") != std::string::npos);
+    CHECK(first.getError().find("no widget has the id 'missing'") != std::string::npos);
+    CHECK(first.getError().find("'tabs' is a tabs, not a pages") != std::string::npos);
     first.every(5, [&] { app.quit(); });
     app.run();
 }
@@ -585,22 +585,22 @@ static void testShownAfterFirstFrame() {
     {
         Ui ui{window, renderer};
         ui.setFont(font, 16);
-        ui.setTitleBar(titleBar(label("Title")));
+        ui.add(titleBar({}, label({}, "Title")));
         CHECK(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN);
-        ui.paint();
+        UiAccess::paint(ui);
         CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
     }
     CHECK(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN);
     Ui plain{window, renderer};
     plain.setFont(font, 16);
-    plain.add(label("Body"));
-    plain.paint();
+    plain.add(label({}, "Body"));
+    UiAccess::paint(plain);
     CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
     {
         Ui closing{window, renderer};
         closing.setFont(font, 16);
-        closing.setTitleBar(titleBar(label("Title")));
-        closing.paint();
+        closing.add(titleBar({}, label({}, "Title")));
+        UiAccess::paint(closing);
         closing.close();
     }
     CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
@@ -609,7 +609,7 @@ static void testShownAfterFirstFrame() {
 static void testPageChange() {
     App app;
     app.add(Component([] {
-        return titleBar(
+        return titleBar({}, 
             tabbar({"one", "two"}).pages("documents").id("tabs")
         );
     }));
@@ -625,7 +625,7 @@ static void testPageChange() {
     });
     documents.at<TextArea>(0).setText("first");
     documents.at<TextArea>(1).setText("second");
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(changed.empty());
     clickText(ui, "two");
     clickText(ui, "second");
@@ -655,7 +655,7 @@ static void testPageChange() {
     typeText(ui, "q");
     CHECK(bound_changed.size() == 1 && bound_changed[0] == 0);
     ui.on("tabs", "change", [](int) {});
-    CHECK(ui.idError().find("'tabs' is not a pages") != std::string::npos);
+    CHECK(ui.getError().find("'tabs' is not a pages") != std::string::npos);
     ui.every(5, [&] { app.quit(); });
     app.run();
 }
@@ -663,7 +663,7 @@ static void testPageChange() {
 static void testTabCloseRequest() {
     App app;
     app.add(Component([] {
-        return titleBar(
+        return titleBar({}, 
             tabbar({"one", "two", "three"}).id("tabs")
         );
     }));
@@ -692,7 +692,7 @@ static void testTabCloseRequest() {
     tabs.add("five");
     tabs.setDirty(1, true);
     allow = false;
-    ui.add(button("Close four").id("close-four"));
+    ui.add(button({}, "Close four", nullptr).id("close-four"));
     ui.on("close-four", [tabs] { tabs.close(1); });
     clickText(ui, "Close four");
     CHECK(asked.size() == 3 && asked[2] == 1 && tabs.size() == 3 && tabs.text(1) == "four" && tabs.dirty(1) && closed.size() == 1);
@@ -721,21 +721,21 @@ static void testEditCommands() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.setMenuBar(menuBar(
+    ui.add(menuBar({}, 
         menu(
             "Edit",
-            item("Undo").id("undo"),
-            item("Redo").id("redo"),
-            item("Cut").id("cut"),
-            item("Copy").id("copy"),
-            item("Paste").id("paste"),
-            item("Select All").id("all")
+            item({}, "Undo", nullptr).id("undo"),
+            item({}, "Redo", nullptr).id("redo"),
+            item({}, "Cut", nullptr).id("cut"),
+            item({}, "Copy", nullptr).id("copy"),
+            item({}, "Paste", nullptr).id("paste"),
+            item({}, "Select All", nullptr).id("all")
         )
     ));
     int changes = 0;
     auto box = textarea("").onChange([&] { ++changes; });
     auto line = input("");
-    ui.add(column(box, line));
+    ui.add(column({}, box, line));
     ui.on("undo", [box] { box.undo(); });
     ui.on("redo", [box] { box.redo(); });
     ui.on("cut", [box] { box.cut(); });
@@ -796,16 +796,16 @@ static void testEditState() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.setMenuBar(menuBar(
+    ui.add(menuBar({}, 
         menu(
             "Edit",
-            item("Erase").id("erase").shortcut("F5"),
-            item("Back").id("back").shortcut("F6").enabled(false)
+            item({}, "Erase", nullptr).id("erase").shortcut("F5"),
+            item({}, "Back", nullptr).id("back").shortcut("F6").enabled(false)
         )
     ));
     int changes = 0;
     auto box = textarea("").onChange([&] { ++changes; });
-    ui.add(column(box));
+    ui.add(column({}, box));
     int erased = 0, backs = 0;
     ui.on("erase", [&, box] {
         ++erased;
@@ -867,12 +867,12 @@ static void testFind() {
     ui.setFont(font, 16);
     int changes = 0;
     auto box = textarea("", 3).onChange([&] { ++changes; });
-    ui.add(column(box));
+    ui.add(column({}, box));
     std::string text = "안녕 hello\nHello 세계\n";
     for (int i = 0; i < 30; ++i) text += "line\n";
     text += "안녕 끝 HELLO";
     box.setText(text);
-    ui.paint();
+    UiAccess::paint(ui);
     auto selected = [&] {
         box.copy();
         return readClipboard();
@@ -913,7 +913,7 @@ static void testModified() {
     int changes = 0;
     auto box = textarea("").onChange([&] { ++changes; });
     std::string bound = "start";
-    ui.add(column(box, textarea("", bound).id("bound")));
+    ui.add(column({}, box, textarea("", bound).id("bound")));
     CHECK(!box.modified());
     box.setText("hello");
     CHECK(!box.modified());
@@ -966,9 +966,9 @@ static void testOwnedDialog() {
     int closes = 0;
     app.add(Component(
         [&closes] {
-            return column(
-                button("Show").id("show"),
-                dialog("Find", label("Find what"), [&closes] { ++closes; }).id("find-dialog")
+            return column({}, 
+                button({}, "Show", nullptr).id("show"),
+                dialog("Find", label({}, "Find what"), [&closes] { ++closes; }).id("find-dialog")
             );
         },
         [&opened](Ui& ui) {
@@ -996,7 +996,7 @@ static void testOwnedDialog() {
     b.open();
     CHECK(b.isOpen() && findText(second, "Find what") && !a.isOpen());
     bool flag = false;
-    first.add(dialog(flag, "Bound", label("Bound body")).id("bound-dialog"));
+    first.add(dialog(flag, "Bound", label({}, "Bound body")).id("bound-dialog"));
     auto bound = first.find<Dialog>("bound-dialog");
     bound.open();
     CHECK(flag && findText(first, "Bound body"));
@@ -1009,8 +1009,8 @@ static void testOwnedDialog() {
 }
 
 static bool hasRect(Ui& ui, Color c) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (!r.is_shadow && r.color == c) return true;
     return false;
 }
@@ -1022,7 +1022,7 @@ static void testBlurSelection() {
     ui.setFont(font, 16);
     auto box = textarea("");
     auto line = input("");
-    ui.add(column(box, line));
+    ui.add(column({}, box, line));
     const Color gray{229, 231, 235, 255};
     const Color blue{207, 220, 253, 255};
     box.setText("hello world");
@@ -1052,12 +1052,12 @@ static void testFloating() {
     CHECK(ui.setStyle("window { padding: 0; } column { gap: 0; } textarea { flex: 1; width: 100%; }"));
     std::string doc = "hello";
     int closes = 0;
-    ui.add(column(
+    ui.add(column({}, 
         textarea("", doc).id("doc"),
         floating(
-            row(
+            row({}, 
                 input("Find").id("find-text"),
-                button("Down").id("down")
+                button({}, "Down", nullptr).id("down")
             )
         ).at("doc", "top right").id("bar"),
         floating(input("Name").id("modal-text")).modal().id("modal")
@@ -1090,7 +1090,7 @@ static void testFloating() {
     SDL_SetWindowSize(FrameProbe::native(window), 800, 400);
     Event resize;
     resize.type = EventType::Resize;
-    ui.handle(resize);
+    UiAccess::handle(ui, resize);
     down = findText(ui, "Down");
     CHECK(down && down->x > before_x + 150);
     bar.close();
@@ -1104,11 +1104,11 @@ static void testFloating() {
     CHECK(!modal.isOpen());
     typeText(ui, "z");
     CHECK(doc != doc_before);
-    ui.add(floating(label("Lost")).at("nope", "top left").id("lost"));
+    ui.add(floating(label({}, "Lost")).at("nope", "top left").id("lost"));
     ui.find<Floating>("lost").open();
     const TextCommand* lost = findText(ui, "Lost");
     CHECK(lost && lost->x < 40 && lost->y < 40);
-    CHECK(ui.idError().find("no widget has the id 'nope'") != std::string::npos);
+    CHECK(ui.getError().find("no widget has the id 'nope'") != std::string::npos);
     Floating none;
     none.open();
     CHECK(!none.isOpen());
@@ -1123,14 +1123,14 @@ static void testReplace() {
     bool show_row = false;
     auto box = textarea("").onChange([&] { ++changes; });
     auto line = input("");
-    ui.add(column(
+    ui.add(column({}, 
         box,
-        row(
-            label("Replace row"),
-            button("Hidden button").id("hidden-button")
+        row({}, 
+            label({}, "Replace row"),
+            button({}, "Hidden button", nullptr).id("hidden-button")
         ).visible([&show_row] { return show_row; }).id("replace-row"),
         line,
-        label("Last")
+        label({}, "Last")
     ));
     box.setText("Cat cat CAT 고양이 cat");
     CHECK(box.find("cat"));
@@ -1190,7 +1190,7 @@ static void testSelectedText() {
     int changes = 0;
     auto box = textarea("").onChange([&] { ++changes; });
     auto line = input("");
-    ui.add(column(box, line));
+    ui.add(column({}, box, line));
     box.setText("안녕 hello");
     CHECK(box.selectedText().empty());
     CHECK(box.find("안녕") && box.selectedText() == "안녕");
@@ -1216,13 +1216,13 @@ static void testGoToLine() {
     ui.setFont(font, 16);
     int changes = 0;
     auto box = textarea("", 3).onChange([&] { ++changes; });
-    ui.add(column(box));
+    ui.add(column({}, box));
     CHECK(box.lineCount() == 1 && box.line() == 1);
     std::string text = "첫째 줄이 아주 길어서 화면에서 여러 번 접혀 보이는 글입니다 정말로 아주 깁니다\n둘째\n";
     for (int i = 3; i <= 40; ++i) text += "줄 " + std::to_string(i) + "\n";
     text += "마지막";
     box.setText(text);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(box.lineCount() == 41);
     CHECK(box.goToLine(2) && box.line() == 2 && !box.hasSelection());
     typeText(ui, "");
@@ -1243,9 +1243,9 @@ static void testGoToLine() {
 }
 
 static std::vector<const TextCommand*> textsWith(Ui& ui, const std::string& part) {
-    ui.paint();
+    UiAccess::paint(ui);
     std::vector<const TextCommand*> out;
-    for (const TextCommand& t : ui.drawList().texts())
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text.find(part) != std::string::npos) out.push_back(&t);
     return out;
 }
@@ -1256,7 +1256,7 @@ static void testWordWrap() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     auto box = textarea("", 4);
-    ui.add(column(box));
+    ui.add(column({}, box));
     std::string longLine;
     for (int i = 0; i < 30; ++i) longLine += "word" + std::to_string(i) + " ";
     longLine += "END";
@@ -1284,7 +1284,7 @@ static void testWordWrap() {
     wheel.y = full[0]->y + 4;
     wheel.dy = -3;
     wheel.shift = true;
-    ui.handle(wheel);
+    UiAccess::handle(ui, wheel);
     full = textsWith(ui, "word0");
     float scrolled = full[0]->x;
     CHECK(scrolled < left);
@@ -1295,7 +1295,7 @@ static void testWordWrap() {
     box.undo();
     float before_wheel = textsWith(ui, "word0")[0]->x;
     wheel.shift = false;
-    ui.handle(wheel);
+    UiAccess::handle(ui, wheel);
     CHECK(textsWith(ui, "word0")[0]->x == before_wheel);
     box.goToLine(2);
     CHECK(box.find("END") && textsWith(ui, "END").size() == 1);
@@ -1307,10 +1307,10 @@ static void testWordWrap() {
     TextArea fresh = textarea("", 3);
     ui.add(fresh);
     fresh.setText(longLine);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(!fresh.wraps() && box.wraps());
     fresh.setWrap(true);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(fresh.wraps());
     TextArea empty;
     empty.setWrap(false);
@@ -1323,12 +1323,12 @@ static void testColumn() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     auto box = textarea("", 4);
-    ui.add(column(box));
+    ui.add(column({}, box));
     CHECK(box.column() == 1 && box.line() == 1);
     std::string longLine;
     for (int i = 0; i < 20; ++i) longLine += "word ";
     box.setText("abc\n가나다\n\tx\n" + longLine + "end");
-    ui.paint();
+    UiAccess::paint(ui);
     auto first = textsWith(ui, "end");
     CHECK(!first.empty());
     if (first.empty()) return;
@@ -1350,7 +1350,7 @@ static void testColumn() {
     CHECK(box.column() == 3);
     for (int wrap = 0; wrap < 2; ++wrap) {
         box.setWrap(wrap == 0);
-        ui.paint();
+        UiAccess::paint(ui);
         CHECK(box.find("end"));
         press(ui, Key::Right);
         CHECK(box.line() == 4 && box.column() == static_cast<int>(longLine.size()) + 4);
@@ -1366,7 +1366,7 @@ static void testZoom() {
     ui.setFont(font, 16);
     auto box = textarea("", 4);
     auto name = input("Name");
-    ui.add(column(box, name));
+    ui.add(column({}, box, name));
     std::string longLine;
     for (int i = 0; i < 12; ++i) longLine += "word ";
     box.setText("alpha\n" + longLine + "end");
@@ -1379,7 +1379,7 @@ static void testZoom() {
     std::string selected = box.selectedText();
     box.setZoom(200);
     CHECK(box.zoom() == 200);
-    ui.paint();
+    UiAccess::paint(ui);
     first = textsWith(ui, "alpha");
     CHECK(first.size() == 1 && first[0]->size == 32);
     CHECK(textsWith(ui, "plain").size() == 1 && textsWith(ui, "plain")[0]->size == 16);
@@ -1388,7 +1388,7 @@ static void testZoom() {
     CHECK(box.goToLine(2) && box.line() == 2);
     CHECK(ui.setStyle("textarea { font-size: 20px; }"));
     box.goToLine(1);
-    ui.paint();
+    UiAccess::paint(ui);
     first = textsWith(ui, "alpha");
     CHECK(!first.empty() && first[0]->size == 40);
     box.setZoom(5);
@@ -1396,12 +1396,12 @@ static void testZoom() {
     box.setZoom(900);
     CHECK(box.zoom() == 500);
     box.setZoom(100);
-    ui.paint();
+    UiAccess::paint(ui);
     first = textsWith(ui, "alpha");
     CHECK(!first.empty() && first[0]->size == 20);
     box.setWrap(false);
     box.setZoom(300);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(textsWith(ui, "word").size() == 1);
     TextArea empty;
     empty.setZoom(150);
@@ -1415,7 +1415,7 @@ static void ctrlWheel(Ui& ui, float x, float y, float dy, bool ctrl = true) {
     e.y = y;
     e.dy = dy;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void testCtrlWheel() {
@@ -1425,7 +1425,7 @@ static void testCtrlWheel() {
         Ui ui{window, renderer};
         ui.setFont(font, 16);
         auto box = textarea("", 3).id("ed");
-        ui.add(column(box));
+        ui.add(column({}, box));
         std::string text;
         for (int i = 0; i < 30; ++i) text += "line " + std::to_string(i) + "\n";
         box.setText(text);
@@ -1450,18 +1450,18 @@ static void testCtrlWheel() {
         ctrlWheel(ui, x, y, -1);
         CHECK(box.zoom() == 10 && fired == 3);
         box.setZoom(100);
-        ui.paint();
+        UiAccess::paint(ui);
         first = textsWith(ui, "line 0");
         x = first[0]->x + 4;
         y = first[0]->y + 4;
         ctrlWheel(ui, x, y, -3, false);
         CHECK(box.zoom() == 100 && fired == 3 && textsWith(ui, "line 0").empty());
         ui.on("ed", "zoom", std::function<void(int)>([](int) {}));
-        CHECK(ui.idError().find("'ed' is not a pages, so zoom") != std::string::npos);
+        CHECK(ui.getError().find("'ed' is not a pages, so zoom") != std::string::npos);
     }
     {
         App app("Notepad", 600, 400);
-        app.add(Component([] { return titleBar(tabbar({"One", "Two"}).pages("docs").id("tabs")); }));
+        app.add(Component([] { return titleBar({}, tabbar({"One", "Two"}).pages("docs").id("tabs")); }));
         app.add(Component([] { return pages([] { return textarea(""); }).id("docs"); }, [](Ui& ui) {
             ui.on("docs", "zoom", [&ui](int page) {
                 Pages docs = ui.find<Pages>("docs");
@@ -1522,42 +1522,42 @@ static void testFonts() {
     ui.setFont(font, 16);
     auto box = textarea("", 4);
     auto name = input("Name");
-    ui.add(column(box, name));
+    ui.add(column({}, box, name));
     box.setText("mono text");
     name.setText("field");
     CHECK(box.fontSize() == 16 && name.fontSize() == 16);
     CHECK(box.font() == "DejaVu Sans");
     const Font* before = textsWith(ui, "mono text")[0]->font;
     box.setFont("DejaVu Sans Mono");
-    CHECK(box.font() == "DejaVu Sans Mono" && ui.fontError().empty());
-    ui.paint();
+    CHECK(box.font() == "DejaVu Sans Mono" && ui.getError().empty());
+    UiAccess::paint(ui);
     auto t = textsWith(ui, "mono text");
     CHECK(t.size() == 1 && t[0]->font != before && t[0]->font && t[0]->font->ok());
     CHECK(textsWith(ui, "field")[0]->font == before);
     box.setFont("No Such Font");
-    CHECK(box.font() == "DejaVu Sans Mono" && ui.fontError() == "unknown font 'No Such Font'\n");
-    ui.paint();
+    CHECK(box.font() == "DejaVu Sans Mono" && ui.getError() == "unknown font 'No Such Font'\n");
+    UiAccess::paint(ui);
     CHECK(textsWith(ui, "mono text")[0]->font == t[0]->font);
     box.setFont("DejaVu Sans Mono");
-    CHECK(ui.fontError().empty());
+    CHECK(ui.getError().empty());
     box.setFontSize(20);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(box.fontSize() == 20 && textsWith(ui, "mono text")[0]->size == 20);
     box.setZoom(150);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(box.fontSize() == 20 && textsWith(ui, "mono text")[0]->size == 30);
     CHECK(ui.setStyle("textarea { font-size: 12px; }"));
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(textsWith(ui, "mono text")[0]->size == 30);
     box.setFontSize(0);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(box.fontSize() == 12 && textsWith(ui, "mono text")[0]->size == 18);
     box.setFont("");
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(box.font() == "DejaVu Sans" && textsWith(ui, "mono text")[0]->font == before);
     name.setFont("DejaVu Sans Mono");
     name.setFontSize(24);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(name.font() == "DejaVu Sans Mono" && textsWith(ui, "field")[0]->size == 24 && textsWith(ui, "field")[0]->font != before);
     TextArea empty;
     empty.setFont("DejaVu Sans Mono");

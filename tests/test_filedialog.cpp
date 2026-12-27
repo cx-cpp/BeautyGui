@@ -22,24 +22,23 @@ int main() {
     int calls = 0;
     std::string one = "x";
     std::vector<std::string> many = {"x"};
-    ui.openFile({{"Images", "*.png; *.jpg"}, {"All", "*"}}, [&](const std::string& path) {
+    ui.openFile({{"Images", "*.png; *.jpg"}, {"All", "*"}}, [&](Ui&, const std::string& path) {
         ++calls;
         one = path;
     });
-    ui.openFiles([&](const std::vector<std::string>& paths) {
+    ui.openFiles([&](Ui&, const std::vector<std::string>& paths) {
         ++calls;
         many = paths;
     });
-    ui.saveFile({{"Text", "txt"}}, "memo.txt", [&](const std::string&) { ++calls; });
-    ui.openFolder([&](const std::string&) { ++calls; });
-    ui.saveFile(nullptr);
+    ui.saveFile({{"Text", "txt"}}, "memo.txt", [&](Ui&, const std::string&) { ++calls; });
+    ui.openFolder([&](Ui&, const std::string&) { ++calls; });
     CHECK(calls == 0);
     Event e;
     int exposes = 0;
     for (int i = 0; i < 50 && calls < 4; ++i)
         while (window.pollEvent(e)) {
             if (e.type == EventType::Expose) ++exposes;
-            ui.handle(e);
+            UiAccess::handle(ui, e);
         }
     CHECK(calls == 4 && one.empty() && many.empty() && exposes >= 4);
     CHECK(saveName("C:\\docs\\memo", "txt") == "C:\\docs\\memo.txt");

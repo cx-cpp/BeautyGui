@@ -8285,16 +8285,22 @@ void collectErrors(const Node& node, std::string& out) {
 }  // namespace
 
 std::string Ui::getError() const {
-    std::string out = style_error_;
-    if (!out.empty() && out.back() != '\n') out += '\n';
+    std::vector<std::string> parts;
+    auto keep = [&parts](std::string text) {
+        while (!text.empty() && text.back() == '\n') text.pop_back();
+        if (!text.empty()) parts.push_back(std::move(text));
+    };
+    keep(style_error_);
     std::string widgets;
     for (const NodePtr* node : {&root_, &title_, &bar_, &status_})
         if (*node) {
             collectIconErrors(**node, widgets);
             collectErrors(**node, widgets);
         }
-    out += widgets;
-    for (const std::string& message : problems_) out += message + "\n";
+    keep(widgets);
+    for (const std::string& message : problems_) keep(message);
+    std::string out;
+    for (const std::string& part : parts) out += (out.empty() ? "" : "\n") + part;
     return out;
 }
 

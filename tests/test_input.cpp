@@ -33,10 +33,10 @@ struct Fixture {
     explicit Fixture(std::string start = "") : name(std::move(start)) {
         CHECK(font.load(font_path));
         ui.setFont(font, 16);
-        ui.setMenuBar(menuBar(menu("File", item("Save", "Ctrl+S", [this] { ++saves; }), item("Copy all", "Ctrl+C", [this] { ++plain; }),
+        ui.add(menuBar({}, menu({}, "File", item("Save", "Ctrl+S", [this] { ++saves; }), item("Copy all", "Ctrl+C", [this] { ++plain; }),
                                    item("N", "N", [this] { ++plain; }), item("Del", "Del", [this] { ++plain; }), item("Reload", "F5", [this] { ++saves; }))));
-        ui.add(column(enabled(on, input("Name", name)), input("Other", other), button("Go", [this] { ++clicks; })));
-        ui.paint();
+        ui.add(column({}, enabled(on, input("Name", name)), input("Other", other), button("Go", [this] { ++clicks; })));
+        UiAccess::paint(ui);
     }
     void mouse(EventType type, float x, float y, int count = 1, bool shift = false) {
         Event e;
@@ -46,12 +46,12 @@ struct Fixture {
         e.clicks = count;
         e.shift = shift;
         e.button = MouseButton::Left;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     void click(float x, float y = 50, int count = 1, bool shift = false) {
         mouse(EventType::MouseDown, x, y, count, shift);
         mouse(EventType::MouseUp, x, y, count, shift);
-        ui.paint();
+        UiAccess::paint(ui);
     }
     void key(Key k, bool ctrl = false, bool shift = false) {
         Event e;
@@ -59,24 +59,24 @@ struct Fixture {
         e.key = k;
         e.ctrl = ctrl;
         e.shift = shift;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     void type(const std::string& text) {
         Event e;
         e.type = EventType::Text;
         e.text = text;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     void compose(const std::string& text) {
         Event e;
         e.type = EventType::Compose;
         e.text = text;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     float at(const std::string& before) const { return 16 + font.measure(before, 16); }
     std::string shownText() {
-        ui.paint();
-        for (const TextCommand& t : ui.drawList().texts())
+        UiAccess::paint(ui);
+        for (const TextCommand& t : UiAccess::drawList(ui).texts())
             if (t.y > 40 && t.y < 60) return t.text;
         return "";
     }
@@ -91,9 +91,9 @@ static void testTyping() {
     f.type("a");
     f.type("b");
     CHECK(f.name == "ab");
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(f.shownText() == "ab");
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.key(Key::Left);
     f.type("X");
     CHECK(f.name == "aXb");
@@ -138,7 +138,7 @@ static void testSelection() {
     CHECK(f.name == "z");
 
     f.name = "one two three";
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.click(f.at("one t"), 50, 2);
     f.type("2");
     CHECK(f.name == "one 2 three");
@@ -147,7 +147,7 @@ static void testSelection() {
     CHECK(f.name == "all");
 
     f.name = "abcdef";
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.mouse(EventType::MouseDown, f.at("ab"), 50);
     f.mouse(EventType::MouseMove, f.at("abcd"), 150);
     f.mouse(EventType::MouseUp, f.at("abcd"), 150);
@@ -159,14 +159,14 @@ static void testSelection() {
     CHECK(f.name == "af");
 
     f.name = "one two three";
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.mouse(EventType::MouseDown, f.at("one t"), 50, 2);
     f.mouse(EventType::MouseMove, f.at("one two thr"), 50);
     f.mouse(EventType::MouseUp, f.at("one two thr"), 50);
     f.type("X");
     CHECK(f.name == "one X");
     f.name = "one two three";
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.mouse(EventType::MouseDown, f.at("one t"), 50, 2);
     f.mouse(EventType::MouseMove, 0, 50);
     f.mouse(EventType::MouseUp, 0, 50);
@@ -198,10 +198,10 @@ static void testClipboard() {
     f.click(100);
     f.key(Key::Home);
     f.key(Key::C, true);
-    CHECK(f.window.clipboard() == "before");
+    CHECK(f.window.getClipboard() == "before");
     f.key(Key::Right, true, true);
     f.key(Key::C, true);
-    CHECK(f.window.clipboard() == "copy ");
+    CHECK(f.window.getClipboard() == "copy ");
     f.key(Key::X, true);
     CHECK(f.name == "me");
     f.key(Key::End);
@@ -243,7 +243,7 @@ static void testCompose() {
     f.click(200);
     f.key(Key::Left);
     f.compose("ㅎ");
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(f.shownText() == "aㅎb");
     CHECK(f.name == "ab");
     f.compose("한");
@@ -285,13 +285,13 @@ static void testEnter() {
     std::string plain;
     std::vector<std::string> sent;
     int menu_runs = 0;
-    ui.setMenuBar(menuBar(menu("File", item("Run", "Enter", [&] { ++menu_runs; }))));
-    ui.add(column(input("Text", text, [&] {
+    ui.add(menuBar({}, menu({}, "File", item("Run", "Enter", [&] { ++menu_runs; }))));
+    ui.add(column({}, input("Text", text, [&] {
                       sent.push_back(text);
                       text.clear();
                   }),
                   input("Plain", plain), label("Sent: ", text)));
-    ui.paint();
+    UiAccess::paint(ui);
     auto send = [&](EventType type, const std::string& value, Key key = Key::None, bool repeat = false, bool ctrl = false) {
         Event e;
         e.type = type;
@@ -299,7 +299,7 @@ static void testEnter() {
         e.key = key;
         e.repeat = repeat;
         e.ctrl = ctrl;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     };
     auto enter = [&](bool repeat = false, bool ctrl = false) { send(EventType::KeyDown, "", Key::Enter, repeat, ctrl); };
     using Sent = std::vector<std::string>;
@@ -308,8 +308,8 @@ static void testEnter() {
     send(EventType::Text, "hello");
     enter();
     CHECK((sent == Sent{"hello"}));
-    CHECK(ui.needsRedraw() && text.empty());
-    ui.paint();
+    CHECK(UiAccess::needsRedraw(ui) && text.empty());
+    UiAccess::paint(ui);
     send(EventType::Text, "again");
     CHECK(text == "again");
     enter(true);
@@ -424,8 +424,8 @@ static void testScrollAndClip() {
     Fixture f;
     f.click(100);
     for (int i = 0; i < 60; ++i) f.type("W");
-    f.ui.paint();
-    const DrawList& list = f.ui.drawList();
+    UiAccess::paint(f.ui);
+    const DrawList& list = UiAccess::drawList(f.ui);
     bool clipped = false;
     for (const DrawItem& item : list.items())
         if (item.is_text && list.texts()[item.index].text == f.name) {
@@ -439,28 +439,28 @@ static void testScrollAndClip() {
     CHECK(!outside);
     CHECK(list.clips().size() == 2);
     f.key(Key::Home);
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     bool at_start = false;
-    for (const TextCommand& t : f.ui.drawList().texts()) at_start = at_start || (t.text == f.name && t.x == 16);
+    for (const TextCommand& t : UiAccess::drawList(f.ui).texts()) at_start = at_start || (t.text == f.name && t.x == 16);
     CHECK(at_start);
 }
 
 static void testRedrawRules() {
     Fixture f("abc");
     f.click(200);
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.key(Key::End);
     f.key(Key::Right);
     f.key(Key::N);
     f.compose("");
     f.type("");
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.key(Key::Left);
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     f.name = "longer text";
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     f.name = "";
     f.key(Key::Backspace);
     f.type("k");
@@ -492,12 +492,12 @@ static void testWindowEvents() {
     std::string value;
     Ui ui(window, renderer);
     ui.add(input("", value));
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(!SDL_TextInputActive(all[0]));
     Event tab;
     tab.type = EventType::KeyDown;
     tab.key = Key::Tab;
-    ui.handle(tab);
+    UiAccess::handle(ui, tab);
     CHECK(SDL_TextInputActive(all[0]));
     SDL_free(all);
 }

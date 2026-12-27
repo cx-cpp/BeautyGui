@@ -35,7 +35,7 @@ static void send(Ui& ui, EventType type, float x = 0, float y = 0) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void key(Ui& ui, Key k, bool alt = false, bool shift = false) {
@@ -44,19 +44,19 @@ static void key(Ui& ui, Key k, bool alt = false, bool shift = false) {
     e.key = k;
     e.alt = alt;
     e.shift = shift;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool hasText(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
 
 static bool textStarts(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text.compare(0, s.size(), s) == 0) return true;
     return false;
 }
@@ -75,12 +75,12 @@ static void testCloseRequest() {
         return !changed;
     });
     send(ui, EventType::Close);
-    CHECK(asked == 1 && !ui.closed());
+    CHECK(asked == 1 && !UiAccess::closed(ui));
     ui.close();
-    CHECK(asked == 2 && !ui.closed());
+    CHECK(asked == 2 && !UiAccess::closed(ui));
     changed = false;
     ui.close();
-    CHECK(asked == 3 && ui.closed());
+    CHECK(asked == 3 && UiAccess::closed(ui));
     ui.close();
     CHECK(asked == 3);
 }
@@ -104,7 +104,7 @@ static void testCloseRequestLater() {
         if (asked == 0) ui.close();
     });
     ui.run();
-    CHECK(asked == 2 && ui.closed());
+    CHECK(asked == 2 && UiAccess::closed(ui));
 }
 
 static void testAppQuitAsks() {
@@ -192,9 +192,9 @@ static void testInspector() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    ui.add(column(button("Save", [] {}).style("primary")));
+    ui.add(column({}, button("Save", [] {}).style("primary")));
     CHECK(ui.setStyle("window{padding:0}\nbutton.primary{\n  color:#ff0000;\n}"));
-    ui.paint();
+    UiAccess::paint(ui);
     send(ui, EventType::MouseMove, 10, 10);
     CHECK(!textStarts(ui, "window > column > button.primary"));
     key(ui, Key::F12);
@@ -218,8 +218,8 @@ static void testInspector() {
 }
 
 static const TextCommand* findText(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return &t;
     return nullptr;
 }
@@ -240,8 +240,8 @@ static void testAsk() {
     Ui ui(window, renderer);
     ui.setFont(font, 16);
     int behind = 0;
-    ui.add(column(button("Behind", [&] { ++behind; })));
-    ui.paint();
+    ui.add(column({}, button("Behind", [&] { ++behind; })));
+    UiAccess::paint(ui);
     std::vector<int> picks;
     ui.ask("Save changes?", {"Save", "Don't save", "Cancel"}, [&](int i) { picks.push_back(i); });
     CHECK(hasText(ui, "Save changes?") && hasText(ui, "Don't save"));
@@ -249,7 +249,7 @@ static void testAsk() {
     const TextCommand* cancel = findText(ui, "Cancel");
     CHECK(save && cancel && save->x < cancel->x);
     send(ui, EventType::Close);
-    CHECK(!ui.closed());
+    CHECK(!UiAccess::closed(ui));
     clickText(ui, "Don't save");
     CHECK((picks == std::vector<int>{1}));
     CHECK(!hasText(ui, "Save changes?"));
@@ -292,16 +292,16 @@ static void testAskOnCloseRequest() {
         });
         return false;
     });
-    ui.paint();
+    UiAccess::paint(ui);
     send(ui, EventType::Close);
     send(ui, EventType::Close);
-    CHECK(asked == 1 && !ui.closed());
+    CHECK(asked == 1 && !UiAccess::closed(ui));
     key(ui, Key::Escape);
-    CHECK(!ui.closed());
+    CHECK(!UiAccess::closed(ui));
     send(ui, EventType::Close);
     CHECK(asked == 2);
     clickText(ui, "Don't save");
-    CHECK(ui.closed());
+    CHECK(UiAccess::closed(ui));
 }
 
 static void pushDrop(SDL_WindowID id, const std::vector<std::string>& files, float x, float y) {
@@ -338,7 +338,7 @@ static SDL_WindowID windowId(const char* title) {
 
 static void pump(Window& window, Ui& ui) {
     Event e;
-    while (window.pollEvent(e)) ui.handle(e);
+    while (window.pollEvent(e)) UiAccess::handle(ui, e);
 }
 
 static void testDrop() {
@@ -350,9 +350,9 @@ static void testDrop() {
     std::vector<std::string> on_button;
     bool off = false;
     ui.onDrop([&](const std::vector<std::string>& files) { on_window = files; });
-    ui.add(column(button("Drop here", [] {}).onDrop([&](const std::vector<std::string>& files) { on_button = files; }), button("Off").enabled(off).onDrop([&](const std::vector<std::string>& files) { on_button = {"off"}; on_button.insert(on_button.end(), files.begin(), files.end()); })));
+    ui.add(column({}, button("Drop here", [] {}).onDrop([&](const std::vector<std::string>& files) { on_button = files; }), button({}, "Off", nullptr).enabled(off).onDrop([&](const std::vector<std::string>& files) { on_button = {"off"}; on_button.insert(on_button.end(), files.begin(), files.end()); })));
     CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-    ui.paint();
+    UiAccess::paint(ui);
     pump(window, ui);
     SDL_WindowID id = windowId("drop-files");
     std::vector<std::string> two{"C:/문서/a.txt", "C:/문서/b.txt"};
@@ -381,38 +381,38 @@ static void testClipboard() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setClipboard("C:/경로/파일.txt");
-    CHECK(ui.clipboard() == "C:/경로/파일.txt");
+    CHECK(ui.getClipboard() == "C:/경로/파일.txt");
 }
 
 static void testWindowState() {
     Window window("state", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    std::string first = ui.windowState();
+    std::string first = ui.getWindowState();
     int x = 0, y = 0, w = 0, h = 0, m = -1;
     CHECK(std::sscanf(first.c_str(), "%d %d %d %d %d", &x, &y, &w, &h, &m) == 5);
     CHECK(w == 400 && h == 300 && m == 0);
-    CHECK(ui.restoreWindowState("100 80 500 320 0"));
-    CHECK(ui.windowState() == "100 80 500 320 0");
-    CHECK(ui.restoreWindowState("90000 90000 500 320 0"));
-    std::string moved = ui.windowState();
+    CHECK(ui.setWindowState("100 80 500 320 0"));
+    CHECK(ui.getWindowState() == "100 80 500 320 0");
+    CHECK(ui.setWindowState("90000 90000 500 320 0"));
+    std::string moved = ui.getWindowState();
     CHECK(std::sscanf(moved.c_str(), "%d %d %d %d %d", &x, &y, &w, &h, &m) == 5);
     SDL_Rect area{};
     SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &area);
     CHECK(x >= area.x && y >= area.y && x + w <= area.x + area.w && y + h <= area.y + area.h && w == 500);
-    CHECK(ui.restoreWindowState("0 0 50000 40000 0"));
-    std::string big = ui.windowState();
+    CHECK(ui.setWindowState("0 0 50000 40000 0"));
+    std::string big = ui.getWindowState();
     CHECK(std::sscanf(big.c_str(), "%d %d %d %d %d", &x, &y, &w, &h, &m) == 5);
     CHECK(w <= area.w && h <= area.h);
-    CHECK(!ui.restoreWindowState(""));
-    CHECK(!ui.restoreWindowState("1 2 3"));
-    CHECK(!ui.restoreWindowState("1 2 0 4 0"));
-    CHECK(!ui.restoreWindowState("1 2 3 4 0 x"));
+    CHECK(!ui.setWindowState(""));
+    CHECK(!ui.setWindowState("1 2 3"));
+    CHECK(!ui.setWindowState("1 2 0 4 0"));
+    CHECK(!ui.setWindowState("1 2 3 4 0 x"));
 }
 
 static bool hasFill(Ui& ui, Color c) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (!r.is_shadow && r.color == c) return true;
     return false;
 }
@@ -422,10 +422,10 @@ static void testDarkMedia() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    ui.add(column(button("Go", [] {})));
+    ui.add(column({}, button("Go", [] {})));
     FrameProbe::theme(0);
     CHECK(ui.setStyle(":root { --panel: #00ff00; }\nbutton { background: var(--panel); }\n@media (prefers-color-scheme: dark) {\n  :root { --panel: #0000ff; }\n  label { color: #ffffff; }\n}"));
-    CHECK(ui.styleError().empty());
+    CHECK(ui.getError().empty());
     CHECK(hasFill(ui, Color{0, 255, 0, 255}));
     FrameProbe::theme(1);
     CHECK(hasFill(ui, Color{0, 0, 255, 255}) && !hasFill(ui, Color{0, 255, 0, 255}));
@@ -438,9 +438,9 @@ static void testDarkMedia() {
     CHECK(woke);
     CHECK(hasFill(ui, Color{0, 255, 0, 255}));
     CHECK(!ui.setStyle("@media (max-width: 600px) { button { color: red; } }"));
-    CHECK(ui.styleError().find("line 1") != std::string::npos);
+    CHECK(ui.getError().find("line 1") != std::string::npos);
     CHECK(!ui.setStyle("@media (prefers-color-scheme: dark) {\n button { colr: red; }\n}"));
-    CHECK(ui.styleError().find("line 2") != std::string::npos);
+    CHECK(ui.getError().find("line 2") != std::string::npos);
     FrameProbe::theme(0);
 }
 
@@ -448,13 +448,13 @@ static void keyUp(Ui& ui, Key k) {
     Event e;
     e.type = EventType::KeyUp;
     e.key = k;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static int underlines(Ui& ui) {
-    ui.paint();
+    UiAccess::paint(ui);
     int count = 0;
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (!r.is_shadow && r.height >= 1 && r.height <= 2 && r.width > 2 && r.width < 20 && r.shape.radius[0] == 0) ++count;
     return count;
 }
@@ -466,16 +466,16 @@ static void testMnemonics() {
     ui.setFont(font, 16);
     std::vector<std::string> ran;
     bool wrap = false;
-    ui.setMenuBar(menuBar(
-        menu("&File",
+    ui.add(menuBar({}, 
+        menu({}, "&File",
              item("&New", [&] { ran.push_back("new"); }),
              item("Save && E&xit", [&] { ran.push_back("exit"); }),
-             menu("&Recent", item("&1 a.txt", [&] { ran.push_back("one"); }))),
-        menu("&View", check("&Wrap", wrap)),
-        menu("Tools & more", item("Run", [&] { ran.push_back("run"); }))));
+             menu({}, "&Recent", item("&1 a.txt", [&] { ran.push_back("one"); }))),
+        menu({}, "&View", check("&Wrap", wrap)),
+        menu({}, "Tools & more", item("Run", [&] { ran.push_back("run"); }))));
     std::string typed;
-    ui.add(column(input("type", typed)));
-    ui.paint();
+    ui.add(column({}, input("type", typed)));
+    UiAccess::paint(ui);
     CHECK(hasText(ui, "File") && hasText(ui, "View") && hasText(ui, "Tools & more"));
     CHECK(underlines(ui) == 0);
     key(ui, Key::Alt);

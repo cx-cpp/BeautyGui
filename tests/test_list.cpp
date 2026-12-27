@@ -22,7 +22,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -36,28 +36,28 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static const Color kAccent{59, 108, 246, 255};
 
 static const RectCommand* find(Ui& ui, float x, float y, float w, float h) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (std::abs(r.x - x) < 0.5f && std::abs(r.y - y) < 0.5f && std::abs(r.width - w) < 0.5f && std::abs(r.height - h) < 0.5f) return &r;
     return nullptr;
 }
 
 static const TextCommand* text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return &t;
     return nullptr;
 }
 
 static bool ring(Ui& ui) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.x == -4 && r.y == -4 && r.shape.border[0] == 2 && r.color == kAccent) return true;
     return false;
 }
@@ -68,7 +68,7 @@ static void wheel(Ui& ui, float x, float y, float dy) {
     e.x = x;
     e.y = y;
     e.dy = dy;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void doubleClick(Ui& ui, float x, float y) {
@@ -78,9 +78,9 @@ static void doubleClick(Ui& ui, float x, float y) {
     e.button = MouseButton::Left;
     e.clicks = 2;
     e.type = EventType::MouseDown;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
     e.type = EventType::MouseUp;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool picked(Ui& ui, const std::string& label) {
@@ -105,9 +105,9 @@ struct Fixture {
 
     Fixture(int rows = 4) {
         ui.setFont(font, 16);
-        ui.add(column(enabled(on, list(file, files, rows, [this] { ++changes; }, [this] { ++opens; })), button("After", nullptr)));
+        ui.add(column({}, enabled(on, list(file, files, rows, [this] { ++changes; }, [this] { ++opens; })), button({}, "After", nullptr)));
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 };
 
@@ -194,19 +194,19 @@ static void testLetters() {
 static void testCode() {
     Fixture f;
     f.file = 7;
-    CHECK(f.ui.needsRedraw() && picked(f.ui, "font.cpp") && !text(f.ui, "main.cpp"));
+    CHECK(UiAccess::needsRedraw(f.ui) && picked(f.ui, "font.cpp") && !text(f.ui, "main.cpp"));
     f.file = -1;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     bool accent = false;
-    for (const RectCommand& r : f.ui.drawList().rects()) accent = accent || r.color == kAccent;
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) accent = accent || r.color == kAccent;
     CHECK(!accent && text(f.ui, "font.cpp"));
     key(f.ui, Key::Tab);
     key(f.ui, Key::Down);
     CHECK(f.file == 0 && picked(f.ui, "main.cpp"));
     f.file = 20;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     accent = false;
-    for (const RectCommand& r : f.ui.drawList().rects()) accent = accent || (r.color == kAccent && r.height == 28);
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) accent = accent || (r.color == kAccent && r.height == 28);
     CHECK(!accent);
     key(f.ui, Key::Up);
     CHECK(f.file == 9 && f.changes == 2);
@@ -215,21 +215,21 @@ static void testCode() {
 static void testLive() {
     Fixture f;
     f.files.push_back("new.txt");
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     key(f.ui, Key::Tab);
     key(f.ui, Key::End);
     CHECK(f.file == 10 && picked(f.ui, "new.txt"));
     f.files[10] = "renamed.txt";
-    CHECK(f.ui.needsRedraw() && picked(f.ui, "renamed.txt"));
+    CHECK(UiAccess::needsRedraw(f.ui) && picked(f.ui, "renamed.txt"));
     f.files.resize(2);
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(text(f.ui, "ui.cpp") && !text(f.ui, "renamed.txt"));
     f.files.clear();
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     key(f.ui, Key::Down);
     CHECK(f.file == 10 && !text(f.ui, "main.cpp"));
     f.files = {"a", "b"};
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(text(f.ui, "a") && text(f.ui, "b"));
     int pick = 1;
     Window window("braced", 400, 300);
@@ -237,7 +237,7 @@ static void testLive() {
     Ui ui(window, renderer);
     ui.setFont(font, 16);
     ui.add(list(pick, {"x", "y", "z"}));
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(picked(ui, "y") && text(ui, "z"));
 }
 
@@ -262,7 +262,7 @@ static void testScroll() {
 static void testDisabled() {
     Fixture f;
     f.on = false;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     key(f.ui, Key::Tab);
     CHECK(!ring(f.ui));
     click(f.ui, 40, 72);
@@ -279,15 +279,15 @@ static void testStyle() {
     Fixture f;
     CHECK(f.ui.setStyle("window{padding:0} column{gap:0} list{width:300px; height:100px; padding:0; border:none; border-radius:0; background:#010101} "
                         "listitem{padding:2px 4px; border-radius:0; color:#00ff00} listitem:checked{background:#ff0000; color:#0000ff} list > scrollbar{width:10px; margin:0} scrollbar::thumb{background:#00ff00}"));
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     const RectCommand* box = find(f.ui, 0, 0, 300, 100);
     CHECK(box && box->color == (Color{1, 1, 1, 255}));
     const RectCommand* thumb = nullptr;
-    for (const RectCommand& r : f.ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects())
         if (r.color == (Color{0, 255, 0, 255})) thumb = &r;
     CHECK(thumb && thumb->x == 290 && thumb->width == 10);
     const RectCommand* row = nullptr;
-    for (const RectCommand& r : f.ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects())
         if (r.color == (Color{255, 0, 0, 255})) row = &r;
     CHECK(row && row->x == 0 && row->y == 0 && row->width == 290 && row->shape.radius[0] == 0);
     const TextCommand* main = text(f.ui, "main.cpp");
@@ -307,12 +307,12 @@ static void testRows() {
     Ui ui(window, renderer);
     ui.setFont(font, 16);
     std::vector<std::string> few{"one", "two"};
-    ui.add(column(list(pick, few), list(pick, few, 1)));
+    ui.add(column({}, list(pick, few), list(pick, few, 1)));
     CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-    ui.paint();
+    UiAccess::paint(ui);
     bool tall = false;
     bool short_one = false;
-    for (const RectCommand& r : ui.drawList().rects()) {
+    for (const RectCommand& r : UiAccess::drawList(ui).rects()) {
         tall = tall || (r.y == 0 && r.height == 178 && r.color == (Color{255, 255, 255, 255}));
         short_one = short_one || (r.y == 178 && r.height == 38 && r.color == (Color{255, 255, 255, 255}));
     }

@@ -27,18 +27,18 @@ static Event mouse(EventType type, float x, float y) {
     return e;
 }
 
-static void move(Ui& ui, float x, float y) { ui.handle(mouse(EventType::MouseMove, x, y)); }
+static void move(Ui& ui, float x, float y) { UiAccess::handle(ui, mouse(EventType::MouseMove, x, y)); }
 
 static void click(Ui& ui, float x, float y) {
-    ui.handle(mouse(EventType::MouseDown, x, y));
-    ui.handle(mouse(EventType::MouseUp, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseDown, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseUp, x, y));
 }
 
 static void key(Ui& ui, Key k) {
     Event e;
     e.type = EventType::KeyDown;
     e.key = k;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void wheel(Ui& ui, float x, float y, float dy) {
@@ -47,7 +47,7 @@ static void wheel(Ui& ui, float x, float y, float dy) {
     e.x = x;
     e.y = y;
     e.dy = dy;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool near(float a, float b) { return std::fabs(a - b) < 0.01f; }
@@ -79,14 +79,14 @@ struct Fixture {
     explicit Fixture(bool with_function = true) {
         std::function<void()> on_change;
         if (with_function) on_change = [this] { ++changes; };
-        ui.add(column(combo(quality, {"Low", "Medium", "High"}, on_change), button("B", [this] { ++presses; })));
+        ui.add(column({}, combo(quality, {"Low", "Medium", "High"}, on_change), button("B", [this] { ++presses; })));
         ui.setStyle(kClassic);
-        ui.paint();
+        UiAccess::paint(ui);
     }
 
-    const std::vector<RectCommand>& rects() { return ui.drawList().rects(); }
+    const std::vector<RectCommand>& rects() { return UiAccess::drawList(ui).rects(); }
     bool panel() { return has(rects(), 8, 36, 162, 94); }
-    void paint() { ui.paint(); }
+    void paint() { UiAccess::paint(ui); }
 };
 
 static void testLayout() {
@@ -95,13 +95,13 @@ static void testLayout() {
     CHECK(has(f.rects(), 147, 20, 9, 5));
     CHECK(has(f.rects(), 8, 44, 160, 28));
     CHECK(!f.panel());
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
 }
 
 static void testOpenClick() {
     Fixture f;
     click(f.ui, kBoxX, kBoxY);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     f.paint();
     CHECK(f.panel());
     CHECK(has(f.rects(), 9, 69, 160, 28));
@@ -115,7 +115,7 @@ static void testOpenClick() {
     CHECK(f.presses == 0);
     f.paint();
     CHECK(!f.panel());
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
     click(f.ui, kBoxX, kBoxY);
     f.paint();
@@ -171,16 +171,16 @@ static void testOutsideClickBlocks() {
     ui.setStyle(kClassic);
     int value = 0;
     int presses = 0;
-    ui.add(row(combo(value, {"A", "B"}), button("Go", [&] { ++presses; })));
-    ui.paint();
+    ui.add(row({}, combo(value, {"A", "B"}), button("Go", [&] { ++presses; })));
+    UiAccess::paint(ui);
     click(ui, kBoxX, kBoxY);
-    ui.paint();
+    UiAccess::paint(ui);
     move(ui, 250, 20);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(colorIs(renderer.pixel(250, 20), 60, 64, 72));
     click(ui, 250, 20);
     CHECK(presses == 0);
-    ui.paint();
+    UiAccess::paint(ui);
     click(ui, 250, 20);
     CHECK(presses == 1);
 }
@@ -190,7 +190,7 @@ static void testKeyboard() {
     click(f.ui, kBoxX, kBoxY);
     f.paint();
     key(f.ui, Key::Down);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     f.paint();
     CHECK(colorIs(f.renderer.pixel(50, optionY(2)), 75, 80, 90));
     CHECK(colorIs(f.renderer.pixel(50, optionY(1)), 34, 37, 44));
@@ -260,27 +260,27 @@ static void testMouseAndKeys() {
 static void testVariable() {
     Fixture f;
     f.quality = 0;
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     f.paint();
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     click(f.ui, kBoxX, kBoxY);
     f.paint();
     CHECK(has(f.rects(), 147, 51, 10, 8));
     f.quality = 2;
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     f.paint();
     CHECK(has(f.rects(), 147, 107, 10, 8));
     CHECK(!has(f.rects(), 147, 51, 10, 8));
     f.quality = -1;
     f.paint();
     CHECK(!has(f.rects(), 147, 51, 10, 8) && !has(f.rects(), 147, 79, 10, 8) && !has(f.rects(), 147, 107, 10, 8));
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     key(f.ui, Key::Down);
     key(f.ui, Key::Enter);
     CHECK(f.quality == 1);
     f.quality = 3;
     f.paint();
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     click(f.ui, kBoxX, kBoxY);
     key(f.ui, Key::Up);
     key(f.ui, Key::Enter);
@@ -304,57 +304,57 @@ static void testLinkedList() {
     int device = 0;
     std::string chosen;
     std::vector<std::string> devices = {"Speakers", "Headphones"};
-    ui.add(column(combo(device, devices, [&] { chosen = devices[static_cast<std::size_t>(device)]; })));
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    ui.add(column({}, combo(device, devices, [&] { chosen = devices[static_cast<std::size_t>(device)]; })));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
 
     devices.push_back("USB");
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
     click(ui, kBoxX, kBoxY);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 8, 36, 162, 94));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 36, 162, 94));
     click(ui, 88, optionY(2));
     CHECK(device == 2);
     CHECK(chosen == "USB");
 
     devices[0] = "Speaker";
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
 
     click(ui, kBoxX, kBoxY);
-    ui.paint();
+    UiAccess::paint(ui);
     move(ui, 88, optionY(2));
-    ui.paint();
+    UiAccess::paint(ui);
     devices.pop_back();
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 8, 36, 162, 66));
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 36, 162, 66));
     move(ui, 88, optionY(0));
     move(ui, 88, optionY(1));
-    ui.paint();
+    UiAccess::paint(ui);
     devices.push_back("HDMI");
     devices.push_back("Bluetooth");
-    ui.paint();
-    ui.paint();
-    CHECK(!ui.needsRedraw());
-    CHECK(has(ui.drawList().rects(), 8, 36, 162, 122));
+    UiAccess::paint(ui);
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 36, 162, 122));
     click(ui, 88, optionY(3));
     CHECK(device == 3);
     CHECK(chosen == "Bluetooth");
 
     devices.clear();
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
     click(ui, kBoxX, kBoxY);
-    ui.paint();
+    UiAccess::paint(ui);
     key(ui, Key::Down);
     key(ui, Key::Enter);
     CHECK(device == 3);
-    ui.paint();
-    CHECK(!has(ui.drawList().rects(), 8, 36, 162, 10));
+    UiAccess::paint(ui);
+    CHECK(!has(UiAccess::drawList(ui).rects(), 8, 36, 162, 10));
 }
 
 static void testLongList() {
@@ -365,32 +365,32 @@ static void testLongList() {
     int value = 0;
     std::vector<std::string> list;
     for (int i = 0; i < 20; ++i) list.push_back("Item " + std::to_string(i));
-    ui.add(column(combo(value, list)));
-    ui.paint();
+    ui.add(column({}, combo(value, list)));
+    UiAccess::paint(ui);
     click(ui, kBoxX, kBoxY);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 8, 36, 162, 164));
-    CHECK(has(ui.drawList().rects(), 159, 41, 10, 154.f * 154.f / 560.f));
-    CHECK(has(ui.drawList().rects(), 9, 41, 150, 28));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 36, 162, 164));
+    CHECK(has(UiAccess::drawList(ui).rects(), 159, 41, 10, 154.f * 154.f / 560.f));
+    CHECK(has(UiAccess::drawList(ui).rects(), 9, 41, 150, 28));
 
     wheel(ui, 88, 100, -1);
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 159, 41 + (154 - 154.f * 154.f / 560.f) * 48 / 406, 10, 154.f * 154.f / 560.f));
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 159, 41 + (154 - 154.f * 154.f / 560.f) * 48 / 406, 10, 154.f * 154.f / 560.f));
     click(ui, 88, 55);
     CHECK(value == 2);
 
     click(ui, kBoxX, kBoxY);
-    ui.paint();
+    UiAccess::paint(ui);
     for (int i = 0; i < 10; ++i) key(ui, Key::Down);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 9, 167, 150, 28));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 9, 167, 150, 28));
     key(ui, Key::Enter);
     CHECK(value == 12);
-    ui.paint();
+    UiAccess::paint(ui);
 
     wheel(ui, 88, 100, -1);
-    CHECK(!ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(ui));
 }
 
 static void testAbove() {
@@ -399,11 +399,11 @@ static void testAbove() {
     Ui ui{window, renderer};
     ui.setStyle(kClassic);
     int value = 0;
-    ui.add(column(button("1", [] {}), button("2", [] {}), button("3", [] {}), button("4", [] {}), combo(value, {"A", "B", "C"})));
-    ui.paint();
+    ui.add(column({}, button("1", [] {}), button("2", [] {}), button("3", [] {}), button("4", [] {}), combo(value, {"A", "B", "C"})));
+    UiAccess::paint(ui);
     click(ui, kBoxX, 158);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 8, 58, 162, 94));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 58, 162, 94));
     click(ui, 88, 100);
     CHECK(value == 1);
 }
@@ -415,27 +415,27 @@ static void testEnabled() {
     ui.setStyle(kClassic);
     int value = 0;
     bool on = true;
-    ui.add(column(enabled(on, combo(value, {"A", "B", "C"}))));
-    ui.paint();
+    ui.add(column({}, enabled(on, combo(value, {"A", "B", "C"}))));
+    UiAccess::paint(ui);
     click(ui, kBoxX, kBoxY);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 8, 36, 162, 94));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 36, 162, 94));
     on = false;
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(!has(ui.drawList().rects(), 8, 36, 162, 94));
-    CHECK(!ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(!has(UiAccess::drawList(ui).rects(), 8, 36, 162, 94));
+    CHECK(!UiAccess::needsRedraw(ui));
     click(ui, kBoxX, kBoxY);
-    ui.paint();
-    CHECK(!has(ui.drawList().rects(), 8, 36, 162, 94));
+    UiAccess::paint(ui);
+    CHECK(!has(UiAccess::drawList(ui).rects(), 8, 36, 162, 94));
     key(ui, Key::Enter);
-    ui.paint();
-    CHECK(!has(ui.drawList().rects(), 8, 36, 162, 94));
+    UiAccess::paint(ui);
+    CHECK(!has(UiAccess::drawList(ui).rects(), 8, 36, 162, 94));
     on = true;
-    ui.paint();
+    UiAccess::paint(ui);
     click(ui, kBoxX, kBoxY);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 8, 36, 162, 94));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 36, 162, 94));
 }
 
 static void testMenuBar() {
@@ -445,19 +445,19 @@ static void testMenuBar() {
     ui.setStyle(kClassic);
     int value = 0;
     int news = 0;
-    ui.setMenuBar(menuBar(menu("File", item("New", [&] { ++news; }))));
-    ui.add(column(combo(value, {"A", "B", "C"})));
-    ui.paint();
+    ui.add(menuBar({}, menu({}, "File", item("New", [&] { ++news; }))));
+    ui.add(column({}, combo(value, {"A", "B", "C"})));
+    UiAccess::paint(ui);
     click(ui, kBoxX, kBoxY + 28);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 8, 64, 162, 94));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 8, 64, 162, 94));
     click(ui, 44, 14);
-    ui.paint();
-    CHECK(!has(ui.drawList().rects(), 8, 64, 162, 94));
-    CHECK(!has(ui.drawList().rects(), 3, 27, 162, 38));
+    UiAccess::paint(ui);
+    CHECK(!has(UiAccess::drawList(ui).rects(), 8, 64, 162, 94));
+    CHECK(!has(UiAccess::drawList(ui).rects(), 3, 27, 162, 38));
     click(ui, 44, 14);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 3, 27, 162, 38));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 3, 27, 162, 38));
     click(ui, 88, 46);
     CHECK(news == 1);
 }
@@ -497,24 +497,24 @@ static void testText() {
     ui.setFont(font, 16);
     int value = 0;
     std::vector<std::string> list = {"Low", "Medium"};
-    ui.add(column(combo(value, list), label("Value ", value)));
-    ui.paint();
-    const auto& t = ui.drawList().texts();
+    ui.add(column({}, combo(value, list), label("Value ", value)));
+    UiAccess::paint(ui);
+    const auto& t = UiAccess::drawList(ui).texts();
     CHECK(t.size() == 2 && t[0].text == "Low" && t[1].text == "Value 0");
-    float width = ui.drawList().rects()[0].width;
+    float width = UiAccess::drawList(ui).rects()[0].width;
     list[1] = "Very long medium";
-    ui.paint();
-    CHECK(ui.drawList().rects()[0].width > width);
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).rects()[0].width > width);
     value = -1;
-    ui.paint();
-    CHECK(ui.drawList().texts().size() == 1);
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).texts().size() == 1);
     value = 1;
-    ui.paint();
-    CHECK(ui.drawList().texts()[0].text == "Very long medium");
+    UiAccess::paint(ui);
+    CHECK(UiAccess::drawList(ui).texts()[0].text == "Very long medium");
     click(ui, 20, 20);
-    ui.paint();
+    UiAccess::paint(ui);
     std::vector<std::string> seen;
-    for (const TextCommand& c : ui.drawList().texts()) seen.push_back(c.text);
+    for (const TextCommand& c : UiAccess::drawList(ui).texts()) seen.push_back(c.text);
     CHECK(seen.size() == 4 && seen[2] == "Low" && seen[3] == "Very long medium");
 }
 

@@ -32,7 +32,7 @@ static void mouse(Ui& ui, EventType type, float x, float y, MouseButton button =
     e.x = x;
     e.y = y;
     e.button = button;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y, MouseButton button = MouseButton::Left) {
@@ -41,8 +41,8 @@ static void click(Ui& ui, float x, float y, MouseButton button = MouseButton::Le
 }
 
 static const TextCommand* text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return &t;
     return nullptr;
 }
@@ -62,9 +62,9 @@ static void testTabBar() {
     auto make = [&files](File& f) {
         return tab(f.name).closable([&files, &f] { files.erase(files.begin() + (&f - files.data())); }).dirty(f.changed);
     };
-    ui.setTitleBar(titleBar(tabbar(page, files, make, [&] { ++changes; }), button(icon("plus")).onClick([&] { ++plus; })));
-    ui.add(column(label("body")));
-    ui.paint();
+    ui.add(titleBar({}, tabbar(page, files, make, [&] { ++changes; }), button(icon("plus")).onClick([&] { ++plus; })));
+    ui.add(column({}, label({}, "body")));
+    UiAccess::paint(ui);
     const TextCommand* two = text(ui, "two");
     CHECK(two);
     if (!two) return;
@@ -92,8 +92,8 @@ static void testTabBar() {
     int pick = 0;
     Ui other{window, renderer};
     other.setFont(font, 16);
-    other.add(column(tabbar(pick, plain, [](std::string& s) { return tab(s); }), label("below")));
-    other.paint();
+    other.add(column({}, tabbar(pick, plain, [](std::string& s) { return tab(s); }), label({}, "below")));
+    UiAccess::paint(other);
     const TextCommand* a = text(other, "a");
     const TextCommand* below = text(other, "below");
     CHECK(a && below && below->y - a->y < 45);
@@ -106,16 +106,16 @@ static void testMenuBarWidgets() {
     ui.setFont(font, 16);
     int bold = 0, settings = 0, news = 0, heading = 0;
     std::vector<std::string> headings{"Body", "Title"};
-    ui.setMenuBar(menuBar(
-        menu("File", item("New").onClick([&] { ++news; })),
-        menu("Edit", item("Undo")),
-        button("B").onClick([&] { ++bold; }),
+    ui.add(menuBar({}, 
+        menu({}, "File", item({}, "New", nullptr).onClick([&] { ++news; })),
+        menu({}, "Edit", item({}, "Undo", nullptr)),
+        button({}, "B", nullptr).onClick([&] { ++bold; }),
         combo(heading, headings),
         spacer(),
-        button("Gear").onClick([&] { ++settings; })
+        button({}, "Gear", nullptr).onClick([&] { ++settings; })
     ));
-    ui.add(column(label("body")));
-    ui.paint();
+    ui.add(column({}, label({}, "body")));
+    UiAccess::paint(ui);
     const TextCommand* b = text(ui, "B");
     const TextCommand* gear = text(ui, "Gear");
     CHECK(b && gear && gear->x > 500);
@@ -133,7 +133,7 @@ static void testMenuBarWidgets() {
     Event esc;
     esc.type = EventType::KeyDown;
     esc.key = Key::Escape;
-    ui.handle(esc);
+    UiAccess::handle(ui, esc);
     const TextCommand* body_text = text(ui, "Body");
     CHECK(body_text);
     click(ui, body_text->x + 2, body_text->y + 5);
@@ -149,8 +149,8 @@ static void testSpacer() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     ui.setStyle("window { padding: 0; } row { gap: 0; } .main { flex: 1; }");
-    ui.add(column(row(label("L"), spacer(), label("R")), spacer(), label("Bottom")).style("main"));
-    ui.paint();
+    ui.add(column({}, row({}, label({}, "L"), spacer(), label({}, "R")), spacer(), label({}, "Bottom")).style("main"));
+    UiAccess::paint(ui);
     const TextCommand* r = text(ui, "R");
     const TextCommand* bottom = text(ui, "Bottom");
     CHECK(r && r->x > 360);
@@ -162,7 +162,7 @@ static void key(Ui& ui, Key k, bool ctrl = false) {
     e.type = EventType::KeyDown;
     e.key = k;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 struct Note {
@@ -178,13 +178,13 @@ static void testPages() {
     std::vector<Note> notes{{"alpha"}, {"beta"}};
     int page = 0;
     auto make = [](Note& n) {
-        return column(
+        return column({}, 
             button(n.name).onClick([&n] { ++n.presses; }),
             collapse(n.name + " more", label(n.name + " inside"))
         );
     };
     ui.add(pages(page, notes, make));
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(text(ui, "alpha") && !text(ui, "beta"));
     const TextCommand* more = text(ui, "alpha more");
     CHECK(more);
@@ -225,7 +225,7 @@ static void testPages() {
     int fixed = 1;
     Ui other{window, renderer};
     other.setFont(font, 16);
-    other.add(column(pages(fixed, label("first"), label("second")), label("below")));
+    other.add(column({}, pages(fixed, label({}, "first"), label({}, "second")), label({}, "below")));
     CHECK(text(other, "second") && !text(other, "first"));
     const TextCommand* below = text(other, "below");
     const TextCommand* second = text(other, "second");

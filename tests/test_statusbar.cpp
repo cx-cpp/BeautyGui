@@ -22,7 +22,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -36,19 +36,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -56,8 +56,8 @@ static bool shows(Ui& ui, const std::string& s) {
 static Font font;
 
 static std::optional<TextCommand> text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return t;
     return std::nullopt;
 }
@@ -71,14 +71,14 @@ static void testStatus() {
     int presses = 0;
     int inside = 0;
     bool ask = false;
-    ui.add(column(button("Body", [&] { ++inside; }), dialog(ask, "Ask", label("Sure?"))));
-    ui.setStatusBar(statusbar("Line ", line, label("UTF-8"), button("Bell", [&] { ++presses; })));
+    ui.add(column({}, button("Body", [&] { ++inside; }), dialog(ask, "Ask", label({}, "Sure?"))));
+    ui.add(statusBar({}, "Line ", line, label({}, "UTF-8"), button("Bell", [&] { ++presses; })));
     CHECK(ui.setStyle("window{padding:0}"));
     auto status = text(ui, "Line 3");
     CHECK(status && status->y > 260 && status->size == 13);
     CHECK(text(ui, "UTF-8") && text(ui, "UTF-8")->x > status->x);
     line = 42;
-    CHECK(ui.needsRedraw() && text(ui, "Line 42"));
+    CHECK(UiAccess::needsRedraw(ui) && text(ui, "Line 42"));
     auto bell = text(ui, "Bell");
     click(ui, bell->x + 2, bell->y + 4);
     CHECK(presses == 1);
@@ -90,18 +90,18 @@ static void testStatus() {
     key(ui, Key::Space);
     CHECK(inside == 1);
     ask = true;
-    ui.paint();
+    UiAccess::paint(ui);
     click(ui, bell->x + 2, bell->y + 4);
     CHECK(presses == 2);
     ask = false;
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(ui.setStyle("window{padding:0} statusbar { background: #ff0000; padding: 10px; } statusbar label { color: #00ff00; }"));
     status = text(ui, "Line 42");
     CHECK(status && status->color == (Color{0, 255, 0, 255}) && status->x == 10);
     bool red = false;
-    for (const RectCommand& r : ui.drawList().rects()) red = red || (r.color == (Color{255, 0, 0, 255}) && r.width == 400);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects()) red = red || (r.color == (Color{255, 0, 0, 255}) && r.width == 400);
     CHECK(red);
-    ui.setStatusBar(nullptr);
+    ui.add(nullptr);
     CHECK(!text(ui, "Line 42"));
 }
 

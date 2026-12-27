@@ -21,7 +21,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -35,19 +35,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -65,9 +65,9 @@ struct Fixture {
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column(spin(count, 0, 10, [this] { ++changes; }), spin(scale, 0.5, 2, 0.1), enabled(never, spin(count, 0, 10))));
+        ui.add(column({}, spin(count, 0, 10, [this] { ++changes; }), spin(scale, 0.5, 2, 0.1), enabled(never, spin(count, 0, 10))));
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 };
 
@@ -124,7 +124,7 @@ static void testKeys() {
 static void testOutside() {
     Fixture f;
     f.count = 3;
-    CHECK(f.ui.needsRedraw() && shows(f.ui, "3"));
+    CHECK(UiAccess::needsRedraw(f.ui) && shows(f.ui, "3"));
     CHECK(f.changes == 0);
 }
 
@@ -132,10 +132,10 @@ static void testStyle() {
     Fixture f;
     CHECK(f.ui.setStyle("window{padding:0} column{gap:0} spin { width: 200px; } spin::up, spin::down { width: 40px; background: #ff0000; } spin::up:disabled { background: #00ff00; }"));
     f.count = 10;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     int red = 0;
     int green = 0;
-    for (const RectCommand& r : f.ui.drawList().rects()) {
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) {
         if (r.color == (Color{255, 0, 0, 255}) && std::abs(r.width - 40) < 1) ++red;
         if (r.color == (Color{0, 255, 0, 255}) && std::abs(r.width - 40) < 1 && r.x > 150) ++green;
     }

@@ -35,11 +35,11 @@ struct Fixture {
         CHECK(font.load(font_path));
         ui.setFont(font, 16);
         if (!css.empty()) CHECK(ui.setStyle(css));
-        ui.add(column(textarea("Memo", memo, rows, [this] { ++changes; }), input("Other", other)));
-        ui.paint();
-        CHECK(!ui.drawList().texts().empty());
-        x0 = ui.drawList().texts().front().x;
-        y0 = ui.drawList().texts().front().y;
+        ui.add(column({}, textarea("Memo", memo, rows, [this] { ++changes; }), input("Other", other)));
+        UiAccess::paint(ui);
+        CHECK(!UiAccess::drawList(ui).texts().empty());
+        x0 = UiAccess::drawList(ui).texts().front().x;
+        y0 = UiAccess::drawList(ui).texts().front().y;
         step = font.lineHeight(16);
     }
     void mouse(EventType type, float x, float y, int count = 1, bool shift = false) {
@@ -50,14 +50,14 @@ struct Fixture {
         e.clicks = count;
         e.shift = shift;
         e.button = MouseButton::Left;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     float rowY(int row) const { return y0 + static_cast<float>(row) * step + step / 2; }
     float at(const std::string& before) const { return x0 + font.measure(before, 16); }
     void click(const std::string& before, int row, int count = 1, bool shift = false) {
         mouse(EventType::MouseDown, at(before), rowY(row), count, shift);
         mouse(EventType::MouseUp, at(before), rowY(row), count, shift);
-        ui.paint();
+        UiAccess::paint(ui);
     }
     void key(Key k, bool ctrl = false, bool shift = false) {
         Event e;
@@ -65,22 +65,22 @@ struct Fixture {
         e.key = k;
         e.ctrl = ctrl;
         e.shift = shift;
-        ui.handle(e);
-        ui.paint();
+        UiAccess::handle(ui, e);
+        UiAccess::paint(ui);
     }
     void type(const std::string& text) {
         Event e;
         e.type = EventType::Text;
         e.text = text;
-        ui.handle(e);
-        ui.paint();
+        UiAccess::handle(ui, e);
+        UiAccess::paint(ui);
     }
     void compose(const std::string& text) {
         Event e;
         e.type = EventType::Compose;
         e.text = text;
-        ui.handle(e);
-        ui.paint();
+        UiAccess::handle(ui, e);
+        UiAccess::paint(ui);
     }
     void wheel(float dy) {
         Event e;
@@ -88,13 +88,13 @@ struct Fixture {
         e.x = x0 + 4;
         e.y = rowY(0);
         e.dy = dy;
-        ui.handle(e);
-        ui.paint();
+        UiAccess::handle(ui, e);
+        UiAccess::paint(ui);
     }
     std::vector<TextCommand> rows() {
-        ui.paint();
+        UiAccess::paint(ui);
         std::vector<TextCommand> out;
-        for (const TextCommand& t : ui.drawList().texts())
+        for (const TextCommand& t : UiAccess::drawList(ui).texts())
             if (t.x == x0 && t.text != "Other" && t.text != other) out.push_back(t);
         return out;
     }
@@ -104,9 +104,9 @@ struct Fixture {
         return false;
     }
     float caretY() {
-        ui.paint();
+        UiAccess::paint(ui);
         float height = font.lineHeight(16) + 2;
-        for (const RectCommand& r : ui.drawList().rects())
+        for (const RectCommand& r : UiAccess::drawList(ui).rects())
             if (std::abs(r.width - 1.5f) < 0.01f && std::abs(r.height - height) < 0.01f) return r.y;
         return -1;
     }
@@ -135,7 +135,7 @@ static void testTyping() {
     f.key(Key::Backspace);
     CHECK(f.changes == 5);
     f.memo.clear();
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(f.shows("Memo"));
     CHECK(f.changes == 5);
     f.type("x\r\ny\tz\x01");
@@ -166,12 +166,12 @@ static void testVertical() {
     f.type("E");
     CHECK(f.memo == "Sabcdef\nabY\nabcdXefE");
     f.memo = "abcdef\nabcdef";
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.click("ab", 0);
     f.key(Key::Down, false, true);
     f.key(Key::X, true);
     CHECK(f.memo == "abcdef");
-    CHECK(f.window.clipboard() == "cdef\nab");
+    CHECK(f.window.getClipboard() == "cdef\nab");
     f.key(Key::Z, true);
     CHECK(f.memo == "abcdef\nabcdef");
 }
@@ -204,22 +204,22 @@ static void testSelection() {
     CHECK(f.memo == "hello there\nx");
     f.key(Key::A, true);
     f.key(Key::C, true);
-    CHECK(f.window.clipboard() == "hello there\nx");
+    CHECK(f.window.getClipboard() == "hello there\nx");
     f.window.setClipboard("p\r\nq");
     f.key(Key::V, true);
     CHECK(f.memo == "p\nq");
     f.memo = "abc\ndef";
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.mouse(EventType::MouseDown, f.at("a"), f.rowY(0));
     f.mouse(EventType::MouseMove, f.at("de"), f.rowY(1));
     f.mouse(EventType::MouseUp, f.at("de"), f.rowY(1));
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.key(Key::C, true);
-    CHECK(f.window.clipboard() == "bc\nde");
+    CHECK(f.window.getClipboard() == "bc\nde");
     f.key(Key::Right, true);
     f.key(Key::Left, true, true);
     f.key(Key::C, true);
-    CHECK(f.window.clipboard() == "def");
+    CHECK(f.window.getClipboard() == "def");
 }
 
 static void testWrap() {
@@ -242,7 +242,7 @@ static void testWrap() {
     f.type("X");
     CHECK(f.memo.substr(0, first.size() + 1) == first + "X");
     f.memo = text;
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     f.click("a", 0);
     f.key(Key::Down);
     CHECK(std::abs(f.caretY() - (f.y0 + f.step - 1)) < 0.01f);
@@ -276,7 +276,7 @@ static void testScroll() {
     f.key(Key::End, true);
     CHECK(f.shows("l9"));
     CHECK(!f.shows("l0"));
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.wheel(10);
     CHECK(f.shows("l0"));
     CHECK(!f.shows("l9"));
@@ -330,23 +330,23 @@ static void testStyle() {
     bool red = false;
     bool green = false;
     bool tall = false;
-    for (const TextCommand& t : f.ui.drawList().texts()) {
+    for (const TextCommand& t : UiAccess::drawList(f.ui).texts()) {
         if (t.text == "Memo") red = t.color.r == 255 && t.color.g == 0;
         if (t.text == "Other") green = t.color.g == 255 && t.color.r == 0;
     }
-    for (const RectCommand& r : f.ui.drawList().rects()) tall = tall || r.height == 200;
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) tall = tall || r.height == 200;
     CHECK(red);
     CHECK(green);
     CHECK(tall);
     f.memo = "Memo";
-    f.ui.paint();
-    for (const TextCommand& t : f.ui.drawList().texts())
+    UiAccess::paint(f.ui);
+    for (const TextCommand& t : UiAccess::drawList(f.ui).texts())
         if (t.text == "Memo") CHECK(t.color.r != 255 || t.color.g != 0);
 
     Fixture g("", 8);
     float expected = std::ceil(g.font.lineHeight(16) * 8) + 12;
     bool found = false;
-    for (const RectCommand& r : g.ui.drawList().rects()) found = found || std::abs(r.height - expected) < 0.01f;
+    for (const RectCommand& r : UiAccess::drawList(g.ui).rects()) found = found || std::abs(r.height - expected) < 0.01f;
     CHECK(found);
 }
 

@@ -26,18 +26,18 @@ static Event mouse(EventType type, float x, float y, MouseButton b = MouseButton
     return e;
 }
 
-static void move(Ui& ui, float x, float y) { ui.handle(mouse(EventType::MouseMove, x, y)); }
+static void move(Ui& ui, float x, float y) { UiAccess::handle(ui, mouse(EventType::MouseMove, x, y)); }
 
 static void click(Ui& ui, float x, float y) {
-    ui.handle(mouse(EventType::MouseDown, x, y));
-    ui.handle(mouse(EventType::MouseUp, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseDown, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseUp, x, y));
 }
 
 static void key(Ui& ui, Key k) {
     Event e;
     e.type = EventType::KeyDown;
     e.key = k;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool colorIs(Color c, int r, int g, int b) { return c.r == r && c.g == g && c.b == b; }
@@ -80,19 +80,19 @@ struct Fixture {
     int abouts = 0;
 
     Fixture() {
-        ui.setMenuBar(menuBar(menu("File", item("New", "Ctrl+N", [this] { ++news; }), item("Open", [this] { ++opens; }), separator(),
+        ui.add(menuBar({}, menu({}, "File", item("New", "Ctrl+N", [this] { ++news; }), item("Open", [this] { ++opens; }), separator(),
                                    item("Quit", [this] { ++quits; })),
-                              menu("View", item("Zoom", [this] { ++zooms; })), menu("Help", item("About", [this] { ++abouts; }))));
-        ui.add(column(row(button("A", [this] { ++a; }), button("B", [this] { ++b; }))));
+                              menu({}, "View", item("Zoom", [this] { ++zooms; })), menu({}, "Help", item("About", [this] { ++abouts; }))));
+        ui.add(column({}, row({}, button("A", [this] { ++a; }), button("B", [this] { ++b; }))));
         ui.setStyle(kClassic);
-        ui.paint();
+        UiAccess::paint(ui);
     }
 
-    const std::vector<RectCommand>& rects() { return ui.drawList().rects(); }
+    const std::vector<RectCommand>& rects() { return UiAccess::drawList(ui).rects(); }
     bool filePanel() { return has(rects(), 4, 28, 160, 101); }
     bool viewPanel() { return has(rects(), 84, 28, 160, 36); }
     bool helpPanel() { return has(rects(), 140, 28, 160, 36); }
-    void paint() { ui.paint(); }
+    void paint() { UiAccess::paint(ui); }
 };
 
 static void testLayout() {
@@ -109,7 +109,7 @@ static void testLayout() {
 static void testOpenClose() {
     Fixture f;
     click(f.ui, 44, 14);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     f.paint();
     CHECK(f.filePanel());
     CHECK(has(f.rects(), 3, 27, 162, 103));
@@ -142,13 +142,13 @@ static void testHoverSwitch() {
 
     click(f.ui, 44, 14);
     move(f.ui, 124, 14);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     f.paint();
     CHECK(!f.filePanel());
     CHECK(f.viewPanel());
 
     move(f.ui, 130, 20);
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
     move(f.ui, 290, 14);
     f.paint();
@@ -208,8 +208,8 @@ static void testOutsideClick() {
     CHECK(!f.filePanel());
 
     click(f.ui, 44, 14);
-    f.ui.handle(mouse(EventType::MouseDown, 84, 46));
-    f.ui.handle(mouse(EventType::MouseUp, 250, 150));
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 84, 46));
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 250, 150));
     CHECK(f.news == 0);
     f.paint();
     CHECK(f.filePanel());
@@ -218,18 +218,18 @@ static void testOutsideClick() {
 static void testEscape() {
     Fixture f;
     key(f.ui, Key::Escape);
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
     click(f.ui, 44, 14);
     f.paint();
     key(f.ui, Key::A);
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     key(f.ui, Key::Escape);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     f.paint();
     CHECK(!f.filePanel());
     key(f.ui, Key::Escape);
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
 }
 
 static void testBlocking() {
@@ -272,7 +272,7 @@ static void testOrder() {
     int border = indexOf(f.rects(), 3, 27, 162, 103);
     int panel = indexOf(f.rects(), 4, 28, 160, 101);
     CHECK(a >= 0 && bar > a && border > bar && panel > border);
-    const auto& items = f.ui.drawList().items();
+    const auto& items = UiAccess::drawList(f.ui).items();
     CHECK(!items.empty() && !items.back().is_text);
 }
 
@@ -289,10 +289,10 @@ static void testFont() {
     f.paint();
     float file = font.measure("File", 16) + 24;
     float view = font.measure("View", 16) + 24;
-    const auto& texts = f.ui.drawList().texts();
+    const auto& texts = UiAccess::drawList(f.ui).texts();
     CHECK(texts.size() == 3 + 2);
     CHECK(has(f.rects(), 0, 0, 300, 28));
-    f.ui.handle(mouse(EventType::MouseMove, 10, 14));
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 10, 14));
     f.paint();
     CHECK(has(f.rects(), 4, 0, file, 28));
 
@@ -303,7 +303,7 @@ static void testFont() {
     CHECK(has(f.rects(), 4, 28, width, 101));
     bool found_label = false;
     bool found_shortcut = false;
-    for (const TextCommand& t : f.ui.drawList().texts()) {
+    for (const TextCommand& t : UiAccess::drawList(f.ui).texts()) {
         if (t.text == "New" && near(t.x, 4 + 12) && near(t.y, 32 + 6)) found_label = true;
         if (t.text == "Ctrl+N" && near(t.x, 4 + width - 12 - font.measure("Ctrl+N", 16)) && near(t.y, 32 + 6)) found_shortcut = true;
     }
@@ -321,14 +321,14 @@ static void testReplace() {
     move(f.ui, 44, 14);
     click(f.ui, 44, 14);
     int calls = 0;
-    f.ui.setMenuBar(menuBar(menu("Only", item("Go", [&] { ++calls; }))));
+    f.ui.add(menuBar({}, menu({}, "Only", item("Go", [&] { ++calls; }))));
     f.paint();
     CHECK(f.rects().size() == 3);
     click(f.ui, 44, 14);
     click(f.ui, 44, 46);
     CHECK(calls == 1);
 
-    f.ui.setMenuBar(nullptr);
+    f.ui.add(nullptr);
     f.paint();
     CHECK(has(f.rects(), 8, 8, 160, 28));
     click(f.ui, 20, 20);
@@ -342,19 +342,19 @@ static void testEmpty() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setStyle(kClassic);
-    ui.setMenuBar(menuBar());
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 0, 0, 300, 28));
+    ui.add(menuBar({}, ));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 0, 0, 300, 28));
     click(ui, 10, 10);
 
-    ui.setMenuBar(menuBar(menu("Empty")));
-    ui.paint();
+    ui.add(menuBar({}, menu({}, "Empty")));
+    UiAccess::paint(ui);
     click(ui, 44, 14);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 4, 28, 80, 8));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 4, 28, 80, 8));
     click(ui, 44, 14);
-    ui.paint();
-    CHECK(!has(ui.drawList().rects(), 4, 28, 80, 8));
+    UiAccess::paint(ui);
+    CHECK(!has(UiAccess::drawList(ui).rects(), 4, 28, 80, 8));
 }
 
 struct SubFixture {
@@ -371,23 +371,23 @@ struct SubFixture {
     int plain = 0;
 
     SubFixture() {
-        ui.setMenuBar(menuBar(
-            menu("File", item("New", [this] { ++news; }),
-                 menu("Recent", items(recent, [this](const std::string& s) {
+        ui.add(menuBar({}, 
+            menu({}, "File", item("New", [this] { ++news; }),
+                 menu({}, "Recent", items(recent, [this](const std::string& s) {
                           recent.clear();
                           recent.push_back("new.txt");
                           picked = s;
                       }),
-                      menu("More", item("Deep", [this] { ++deep; }))),
+                      menu({}, "More", item("Deep", [this] { ++deep; }))),
                  enabled(can_save, item("Save", [this] { ++saves; }))),
-            menu("View", check("Wrap", wrap))));
-        ui.add(enabled(can_save, column(button("A", [this] { ++plain; }))));
+            menu({}, "View", check("Wrap", wrap))));
+        ui.add(enabled(can_save, column({}, button("A", [this] { ++plain; }))));
         ui.setStyle(kClassic);
-        ui.paint();
+        UiAccess::paint(ui);
     }
     bool panel(float x, float y, float w, float h) {
-        ui.paint();
-        return has(ui.drawList().rects(), x, y, w, h);
+        UiAccess::paint(ui);
+        return has(UiAccess::drawList(ui).rects(), x, y, w, h);
     }
 };
 
@@ -438,11 +438,11 @@ static void testItems() {
     click(f.ui, 44, 14);
     move(f.ui, 84, 74);
     CHECK(f.panel(164, 56, 160, 64));
-    f.ui.handle(mouse(EventType::MouseDown, 200, 74));
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 200, 74));
     move(f.ui, 84, 46);
     move(f.ui, 84, 74);
-    f.ui.handle(mouse(EventType::MouseUp, 200, 74));
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 200, 74));
+    UiAccess::paint(f.ui);
     CHECK(f.picked == "b.txt");
 
     key(f.ui, Key::Escape);
@@ -460,22 +460,22 @@ static void testCheck() {
     CHECK(f.wrap);
     CHECK(!f.panel(84, 28, 160, 36));
     f.wrap = false;
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     click(f.ui, 124, 14);
     CHECK(!f.panel(96, 42, 10, 8));
     f.wrap = true;
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(f.panel(96, 42, 10, 8));
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
 }
 
 static void testEnabled() {
     SubFixture f;
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     click(f.ui, 20, 50);
     CHECK(f.plain == 0);
     move(f.ui, 20, 50);
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 50), 60, 64, 72));
 
     click(f.ui, 44, 14);
@@ -484,9 +484,9 @@ static void testEnabled() {
     CHECK(f.panel(4, 28, 160, 92));
 
     f.can_save = true;
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
-    CHECK(!f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
+    CHECK(!UiAccess::needsRedraw(f.ui));
     click(f.ui, 84, 102);
     CHECK(f.saves == 1);
     click(f.ui, 20, 50);
@@ -501,13 +501,13 @@ static void testNestedEnabled() {
     bool outer = false;
     bool inner = true;
     int n = 0;
-    ui.add(enabled(outer, column(enabled(inner, button("A", [&] { ++n; })))));
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    ui.add(enabled(outer, column({}, enabled(inner, button("A", [&] { ++n; })))));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
     click(ui, 20, 20);
     CHECK(n == 0);
     outer = true;
-    CHECK(ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(ui));
     click(ui, 20, 20);
     CHECK(n == 1);
 }
@@ -517,27 +517,27 @@ static void testSubmenuEdges() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setStyle(kClassic);
-    ui.setMenuBar(menuBar(menu("A"), menu("B"), menu("C", item("1", nullptr), menu("Sub", item("x", nullptr), item("y", nullptr)))));
-    ui.paint();
+    ui.add(menuBar({}, menu({}, "A"), menu({}, "B"), menu({}, "C", item("1", nullptr), menu({}, "Sub", item("x", nullptr), item("y", nullptr)))));
+    UiAccess::paint(ui);
     click(ui, 204, 14);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 140, 28, 160, 64));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 140, 28, 160, 64));
     move(ui, 200, 74);
-    ui.paint();
-    CHECK(has(ui.drawList().rects(), 140, 56, 160, 64));
+    UiAccess::paint(ui);
+    CHECK(has(UiAccess::drawList(ui).rects(), 140, 56, 160, 64));
 
     Window tall("menu", 300, 300);
     Renderer tall_renderer(tall);
     Ui tall_ui(tall, tall_renderer);
     tall_ui.setStyle(kClassic);
     int x = 0;
-    tall_ui.setMenuBar(menuBar(menu("A"), menu("B"), menu("C", item("1", nullptr), menu("Sub", item("x", [&] { ++x; }), item("y", nullptr)))));
-    tall_ui.paint();
+    tall_ui.add(menuBar({}, menu({}, "A"), menu({}, "B"), menu({}, "C", item("1", nullptr), menu({}, "Sub", item("x", [&] { ++x; }), item("y", nullptr)))));
+    UiAccess::paint(tall_ui);
     click(tall_ui, 204, 14);
     move(tall_ui, 200, 74);
-    tall_ui.paint();
-    CHECK(has(tall_ui.drawList().rects(), 140, 88, 160, 64));
-    CHECK(has(tall_ui.drawList().rects(), 140, 60, 160, 28));
+    UiAccess::paint(tall_ui);
+    CHECK(has(UiAccess::drawList(tall_ui).rects(), 140, 88, 160, 64));
+    CHECK(has(UiAccess::drawList(tall_ui).rects(), 140, 60, 160, 28));
     move(tall_ui, 200, 80);
     click(tall_ui, 200, 106);
     CHECK(x == 1);
@@ -549,24 +549,24 @@ static void testAim() {
     click(f.ui, 44, 14);
     move(f.ui, 84, 74);
     move(f.ui, 110, 90);
-    CHECK(f.ui.aiming());
+    CHECK(UiAccess::aiming(f.ui));
     CHECK(f.panel(164, 56, 160, 92));
     move(f.ui, 140, 100);
-    CHECK(f.ui.aiming());
+    CHECK(UiAccess::aiming(f.ui));
     move(f.ui, 200, 102);
-    CHECK(!f.ui.aiming());
+    CHECK(!UiAccess::aiming(f.ui));
     CHECK(f.panel(164, 56, 160, 92));
 
     move(f.ui, 84, 74);
     move(f.ui, 84, 46);
-    CHECK(!f.ui.aiming());
+    CHECK(!UiAccess::aiming(f.ui));
     CHECK(!f.panel(164, 56, 160, 92));
 
     move(f.ui, 84, 74);
     move(f.ui, 110, 92);
-    CHECK(f.ui.aiming());
-    f.ui.stopAiming();
-    CHECK(!f.ui.aiming());
+    CHECK(UiAccess::aiming(f.ui));
+    UiAccess::stopAiming(f.ui);
+    CHECK(!UiAccess::aiming(f.ui));
     CHECK(!f.panel(164, 56, 160, 92));
 
     move(f.ui, 84, 74);
@@ -583,7 +583,7 @@ static void press(Ui& ui, Key k, bool ctrl = false, bool shift = false, bool alt
     e.shift = shift;
     e.alt = alt;
     e.repeat = repeat;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void testShortcuts() {
@@ -593,11 +593,11 @@ static void testShortcuts() {
     ui.setStyle(kClassic);
     int n = 0, s = 0, f5 = 0, del = 0, odd = 0, minus = 0;
     bool wrap = false, can_save = false, group = true;
-    ui.setMenuBar(menuBar(
-        menu("File", item("New", "Ctrl+N", [&] { ++n; }), enabled(can_save, item("Save", "ctrl + shift + s", [&] { ++s; })),
-             menu("More", item("Reload", "F5", [&] { ++f5; }), item("Delete", "Del", [&] { ++del; }))),
-        enabled(group, menu("View", check("Wrap", "Alt+W", wrap), item("Smaller", "Ctrl+-", [&] { ++minus; }), item("Odd", "Hyper+Q", [&] { ++odd; }), item("Bad", "Ctrl+", [&] { ++odd; })))));
-    ui.paint();
+    ui.add(menuBar({}, 
+        menu({}, "File", item("New", "Ctrl+N", [&] { ++n; }), enabled(can_save, item("Save", "ctrl + shift + s", [&] { ++s; })),
+             menu({}, "More", item("Reload", "F5", [&] { ++f5; }), item("Delete", "Del", [&] { ++del; }))),
+        enabled(group, menu({}, "View", check("Wrap", "Alt+W", wrap), item("Smaller", "Ctrl+-", [&] { ++minus; }), item("Odd", "Hyper+Q", [&] { ++odd; }), item("Bad", "Ctrl+", [&] { ++odd; })))));
+    UiAccess::paint(ui);
     press(ui, Key::N, true);
     CHECK(n == 1);
     press(ui, Key::N);
@@ -627,8 +627,8 @@ static void testShortcuts() {
     click(ui, 44, 14);
     press(ui, Key::N, true);
     CHECK(n == 2);
-    ui.paint();
-    CHECK(!has(ui.drawList().rects(), 4, 28, 160, 92));
+    UiAccess::paint(ui);
+    CHECK(!has(UiAccess::drawList(ui).rects(), 4, 28, 160, 92));
 }
 
 static void testFixedEnabled() {
@@ -638,16 +638,16 @@ static void testFixedEnabled() {
     ui.setStyle(kClassic);
     int n = 0, s = 0, v = 0, a = 0, b = 0, c = 0;
     bool flag = false;
-    ui.setMenuBar(menuBar(
-        menu("File", item("New", "Ctrl+N", [&] { ++n; }).enabled(true), item("Save", "Ctrl+S", [&] { ++s; }).enabled(false)),
-        menu("View", item("Zoom", "Ctrl+Z", [&] { ++v; })).enabled(false)
+    ui.add(menuBar({}, 
+        menu({}, "File", item("New", "Ctrl+N", [&] { ++n; }).enabled(true), item("Save", "Ctrl+S", [&] { ++s; }).enabled(false)),
+        menu({}, "View", item("Zoom", "Ctrl+Z", [&] { ++v; })).enabled(false)
     ));
-    ui.add(column(
+    ui.add(column({}, 
         button("A", [&] { ++a; }).enabled(false),
         enabled(false, button("B", [&] { ++b; })),
         button("C", [&] { ++c; }).enabled(true).enabled(flag)
     ));
-    ui.paint();
+    UiAccess::paint(ui);
     press(ui, Key::N, true);
     press(ui, Key::S, true);
     press(ui, Key::Z, true);
@@ -658,7 +658,7 @@ static void testFixedEnabled() {
     click(ui, 20, 84);
     CHECK(a == 0 && b == 0 && c == 0);
     flag = true;
-    ui.paint();
+    UiAccess::paint(ui);
     click(ui, 20, 120);
     CHECK(c == 1);
 }
@@ -689,9 +689,9 @@ static void testAimTimeout() {
     Font none;
     f.ui.setFont(none);
     f.ui.run();
-    CHECK(!f.ui.aiming());
-    CHECK(!has(f.ui.drawList().rects(), 164, 56, 160, 92));
-    CHECK(has(f.ui.drawList().rects(), 4, 28, 160, 92));
+    CHECK(!UiAccess::aiming(f.ui));
+    CHECK(!has(UiAccess::drawList(f.ui).rects(), 164, 56, 160, 92));
+    CHECK(has(UiAccess::drawList(f.ui).rects(), 4, 28, 160, 92));
 }
 
 static void push(SDL_Event s) { CHECK(SDL_PushEvent(&s)); }
@@ -718,7 +718,7 @@ static void testRun() {
     f.ui.setFont(none);
     f.ui.run();
     CHECK(f.news == 1);
-    CHECK(f.ui.closed());
+    CHECK(UiAccess::closed(f.ui));
 }
 
 int main() {

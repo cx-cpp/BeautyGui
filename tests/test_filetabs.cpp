@@ -22,7 +22,7 @@ static void mouse(Ui& ui, EventType type, float x, float y, MouseButton button =
     e.x = x;
     e.y = y;
     e.button = button;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y, MouseButton button = MouseButton::Left) {
@@ -36,7 +36,7 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void wheel(Ui& ui, float x, float y, float dy) {
@@ -45,28 +45,28 @@ static void wheel(Ui& ui, float x, float y, float dy) {
     e.x = x;
     e.y = y;
     e.dy = dy;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static const TextCommand* text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return &t;
     return nullptr;
 }
 
 static std::vector<const RectCommand*> marks(Ui& ui) {
-    ui.paint();
+    UiAccess::paint(ui);
     std::vector<const RectCommand*> out;
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.image && r.width == 8 && r.height == 8) out.push_back(&r);
     return out;
 }
 
 static std::vector<const RectCommand*> dots(Ui& ui) {
-    ui.paint();
+    UiAccess::paint(ui);
     std::vector<const RectCommand*> out;
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (!r.image && r.width == 8 && r.height == 8 && r.shape.radius[0] == 4) out.push_back(&r);
     return out;
 }
@@ -105,7 +105,7 @@ struct Fixture {
             [this] { ++changes; }
         ));
         CHECK(ui.setStyle("window{padding:0}"));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 
     float closeX(const std::string& name) {
@@ -123,11 +123,11 @@ static void testBuild() {
     CHECK(text(f.ui, "alpha") && !text(f.ui, "beta"));
     CHECK(marks(f.ui).size() == 3);
     f.files[0].text = "changed";
-    CHECK(f.ui.needsRedraw() && text(f.ui, "changed"));
+    CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "changed"));
     f.files.push_back({"d.cpp", "delta"});
     f.files.push_back({"e.cpp", "epsilon"});
     f.files.push_back({"f.cpp", "zeta"});
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(text(f.ui, "d.cpp") && text(f.ui, "f.cpp") && text(f.ui, "changed"));
     click(f.ui, text(f.ui, "e.cpp")->x, 10);
     CHECK(f.page == 4 && f.changes == 1 && text(f.ui, "epsilon"));
@@ -147,7 +147,7 @@ static void testClose() {
     click(f.ui, f.closeX("c.cpp"), 16);
     CHECK(f.files.empty() && f.page == 0 && !text(f.ui, "gamma"));
     key(f.ui, Key::Tab, false, true);
-    f.ui.paint();
+    UiAccess::paint(f.ui);
 }
 
 static void testCloseLast() {
@@ -176,7 +176,7 @@ static void testDirty() {
     Fixture f;
     CHECK(dots(f.ui).empty());
     f.files[1].changed = true;
-    CHECK(f.ui.needsRedraw() && dots(f.ui).size() == 1 && marks(f.ui).size() == 2);
+    CHECK(UiAccess::needsRedraw(f.ui) && dots(f.ui).size() == 1 && marks(f.ui).size() == 2);
     mouse(f.ui, EventType::MouseMove, text(f.ui, "b.cpp")->x, 10);
     CHECK(dots(f.ui).empty() && marks(f.ui).size() == 3);
     mouse(f.ui, EventType::MouseMove, 590, 200);
@@ -213,7 +213,7 @@ static void testOverflow() {
     const TextCommand* body = text(ui, "file11.cpp body");
     CHECK(body && body->x == 0);
     page = 0;
-    ui.paint();
+    UiAccess::paint(ui);
     const TextCommand* first = text(ui, "file0.cpp");
     CHECK(first && first->x >= 0 && first->x < 300);
 }
@@ -225,7 +225,7 @@ static void testFixed() {
     ui.setFont(font, 16);
     int page = 0;
     int closed = 0;
-    ui.add(tabs(page, tab("One", label("1")).closable([&] { ++closed; }), tab("Two", label("2"))));
+    ui.add(tabs(page, tab("One", label({}, "1")).closable([&] { ++closed; }), tab("Two", label({}, "2"))));
     CHECK(ui.setStyle("window{padding:0}"));
     CHECK(marks(ui).size() == 1);
     const TextCommand* one = text(ui, "One");

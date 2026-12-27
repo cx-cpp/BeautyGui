@@ -21,7 +21,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -35,19 +35,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -62,8 +62,8 @@ static void drag(Ui& ui, float x0, float y0, float x1, float y1) {
 }
 
 static float handleAt(Ui& ui, bool vertical, float span) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (vertical ? r.height == 1 && r.width == span : r.width == 1 && r.height == span) return vertical ? r.y : r.x;
     return -1;
 }
@@ -89,7 +89,7 @@ static void testHorizontal() {
     key(ui, Key::Home);
     CHECK(handleAt(ui, false, 300) == 24);
     ratio = 0.5f;
-    CHECK(ui.needsRedraw() && handleAt(ui, false, 300) == 200);
+    CHECK(UiAccess::needsRedraw(ui) && handleAt(ui, false, 300) == 200);
     click(ui, 300, 150);
     CHECK(presses == 1);
 }
@@ -100,7 +100,7 @@ static void testVertical() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     bool never = false;
-    ui.add(column(vsplit(label("Top"), label("Bottom")), enabled(never, hsplit(label("A"), label("B")))));
+    ui.add(column({}, vsplit(label({}, "Top"), label({}, "Bottom")), enabled(never, hsplit(label({}, "A"), label({}, "B")))));
     CHECK(ui.setStyle("window{padding:0} column{gap:0} vsplit{height:201px} hsplit{height:60px} vsplit > label:first-child{min-height:50px}"));
     CHECK(handleAt(ui, true, 400) == 100);
     drag(ui, 10, 100, 10, 20);
@@ -120,13 +120,13 @@ static void doubleClick(Ui& ui, float x, float y) {
     e.y = y;
     e.button = MouseButton::Left;
     e.clicks = 2;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
     mouse(ui, EventType::MouseUp, x, y);
 }
 
 static bool hasColor(Ui& ui, Color c) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.color == c) return true;
     return false;
 }
@@ -138,7 +138,7 @@ static void testMinAndCollapse() {
     ui.setFont(font, 16);
     float ratio = 0.7f;
     bool closed = false;
-    ui.add(column(vsplit(label("Edit"), label("Panel"), ratio).minSize(100, 60).collapsible(Pane::Second, closed)));
+    ui.add(column({}, vsplit(label({}, "Edit"), label({}, "Panel"), ratio).minSize(100, 60).collapsible(Pane::Second, closed)));
     CHECK(ui.setStyle("window{padding:0} column{gap:0} vsplit{height:301px} vsplit:collapsed::handle{background:#ff0000}"));
     CHECK(handleAt(ui, true, 400) == 210);
     drag(ui, 10, 210, 10, 290);
@@ -178,7 +178,7 @@ static void testCollapseSides() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     float ratio = 0.5f;
-    ui.add(column(hsplit(label("Side"), label("Main"), ratio), hsplit(label("Fixed"), label("Other")).collapsible(Pane::None)));
+    ui.add(column({}, hsplit(label({}, "Side"), label({}, "Main"), ratio), hsplit(label({}, "Fixed"), label({}, "Other")).collapsible(Pane::None)));
     CHECK(ui.setStyle("window{padding:0} column{gap:0} hsplit{height:100px}"));
     CHECK(handleAt(ui, false, 100) == 200);
     doubleClick(ui, 200, 50);
@@ -189,7 +189,7 @@ static void testCollapseSides() {
     doubleClick(ui, 200, 150);
     CHECK(shows(ui, "Fixed") && shows(ui, "Other"));
     bool hidden = true;
-    ui.add(label("x").minSize(1, 2).collapsible(Pane::First, hidden));
+    ui.add(label({}, "x").minSize(1, 2).collapsible(Pane::First, hidden));
     CHECK(shows(ui, "x"));
 }
 

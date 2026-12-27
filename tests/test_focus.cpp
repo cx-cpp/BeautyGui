@@ -20,7 +20,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -35,7 +35,7 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false, bool repea
     e.shift = shift;
     e.ctrl = ctrl;
     e.repeat = repeat;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void tabs(Ui& ui, int count, bool back = false) {
@@ -47,16 +47,16 @@ static const std::string kMarks =
     ".s:focus{outline:2px solid #040000} .a:focus{outline:2px solid #050000} .b:focus{outline:2px solid #060000}";
 
 static int focused(Ui& ui) {
-    ui.paint();
+    UiAccess::paint(ui);
     int found = 0;
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.shape.border[0] == 2 && r.color.g == 0 && r.color.b == 0 && r.color.r >= 1 && r.color.r <= 6) found = found ? -1 : r.color.r;
     return found;
 }
 
 static const RectCommand* box(Ui& ui, float x, float y, float w, float h, bool outlined = false) {
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects())
+    UiAccess::paint(ui);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.x == x && r.y == y && r.width == w && r.height == h && (!outlined || r.shape.outlined())) return &r;
     return nullptr;
 }
@@ -73,10 +73,10 @@ struct Fixture {
     int sends = 0;
 
     Fixture() {
-        ui.add(column(style("i", input("Name", name)), style("k", checkbox("Agree", agree)), style("c", combo(quality, {"Low", "Medium", "High"})), style("s", slider(volume, 0, 100)),
-                      row(style("a", button("Cancel", [this] { ++cancels; })), enabled(agree, style("b", button("Send", [this] { ++sends; }))))));
+        ui.add(column({}, style("i", input("Name", name)), style("k", checkbox("Agree", agree)), style("c", combo(quality, {"Low", "Medium", "High"})), style("s", slider(volume, 0, 100)),
+                      row({}, style("a", button("Cancel", [this] { ++cancels; })), enabled(agree, style("b", button("Send", [this] { ++sends; }))))));
         CHECK(ui.setStyle(kMarks));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 };
 
@@ -171,12 +171,12 @@ static void testTitleBar() {
     int pages = 0;
     bool keep = false;
     std::string search;
-    ui.setTitleBar(titleBar(style("a", button("mine", [&] { ++clicks; })), style("k", checkbox("keep", keep)), style("i", input("Search", search))));
+    ui.add(titleBar({}, style("a", button("mine", [&] { ++clicks; })), style("k", checkbox("keep", keep)), style("i", input("Search", search))));
     ui.add(style("b", button("page", [&] { ++pages; })));
     CHECK(ui.setStyle("titlebar { padding: 0; gap: 10px; height: 50px; } titlebar > button { width: 60px; height: 20px; } titlebar > checkbox { width: 60px; height: 20px; } "
                       "titlebar input { width: 80px; height: 20px; } " +
                       kMarks));
-    ui.paint();
+    UiAccess::paint(ui);
     key(ui, Key::Tab);
     CHECK(focused(ui) == 1);
     key(ui, Key::Tab);
@@ -198,7 +198,7 @@ static void testOutline() {
     Window window("outline", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    ui.add(button("x", nullptr));
+    ui.add(button({}, "x", nullptr));
     CHECK(ui.setStyle("button{border-radius:4px} button:focus{outline:3px solid #ff0000; outline-offset:2px}"));
     CHECK(!box(ui, 3, 3, 170, 38));
     key(ui, Key::Tab);
@@ -227,7 +227,7 @@ static void testOutline() {
     CHECK(!box(ui, 6, 6, 164, 32));
 
     CHECK(!ui.setStyle("button{outline:2px dashed red}"));
-    CHECK(ui.styleError().find("outline") != std::string::npos);
+    CHECK(ui.getError().find("outline") != std::string::npos);
     CHECK(!ui.setStyle("button{outline-width:-1px}"));
     CHECK(!ui.setStyle("button{outline-style:dotted}"));
     CHECK(!ui.setStyle("button{outline-offset:10%}"));
@@ -239,7 +239,7 @@ static void testShapes() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     bool on = false;
-    ui.add(column(checkbox("c", on), button("b", nullptr)));
+    ui.add(column({}, checkbox("c", on), button({}, "b", nullptr)));
     CHECK(ui.setStyle("checkbox:focus::box{outline:2px solid #ff0000} button{border:1px solid}"));
     const RectCommand* edge = box(ui, 8, 44, 160, 28, true);
     CHECK(edge && edge->shape.border[0] == 1 && edge->color != (Color{91, 140, 255, 255}));
