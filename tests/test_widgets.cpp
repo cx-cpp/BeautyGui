@@ -659,6 +659,38 @@ static void testPageChange() {
     app.run();
 }
 
+static void testTabCloseRequest() {
+    App app;
+    app.add(Component([] {
+        return titleBar(
+            tabbar({"one", "two", "three"}).id("tabs")
+        );
+    }));
+    Ui& ui = app.open("close-request", 600, 300);
+    ui.setFont(font, 16);
+    auto tabs = ui.find<TabBar>("tabs");
+    tabs.setData(1, "C:/two.txt");
+    tabs.setDirty(1, true);
+    std::vector<int> asked;
+    std::vector<int> closed;
+    bool allow = false;
+    tabs.onCloseRequest([&](int index) {
+        asked.push_back(index);
+        return allow;
+    });
+    ui.on("tabs", "close", [&](int index) { closed.push_back(index); });
+    middleClickText(ui, "two");
+    CHECK(asked.size() == 1 && asked[0] == 1 && closed.empty());
+    CHECK(tabs.size() == 3 && tabs.text(1) == "two" && tabs.data(1) == "C:/two.txt" && tabs.dirty(1) && findText(ui, "two"));
+    tabs.remove(1);
+    CHECK(asked.size() == 1 && tabs.size() == 2 && tabs.text(1) == "three" && !findText(ui, "two"));
+    allow = true;
+    middleClickText(ui, "three");
+    CHECK(asked.size() == 2 && asked[1] == 1 && closed.size() == 1 && closed[0] == 1 && tabs.size() == 1 && tabs.text(0) == "one");
+    ui.every(5, [&] { app.quit(); });
+    app.run();
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -678,6 +710,7 @@ int main() {
     testLinkedPages();
     testShownAfterFirstFrame();
     testPageChange();
+    testTabCloseRequest();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

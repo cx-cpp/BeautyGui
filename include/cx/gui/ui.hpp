@@ -253,6 +253,7 @@ public:
     void setText(int index, std::string text) const;
     void setDirty(int index, bool dirty) const;
     bool dirty(int index) const;
+    void onCloseRequest(std::function<bool(int index)> function) const;
     std::string data(int index) const;
     void setData(int index, std::string data) const;
     TabBar pages(const std::string& name) const;
