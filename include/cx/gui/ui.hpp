@@ -246,6 +246,7 @@ public:
     using Handle::Handle;
     void add(std::string text) const;
     void remove(int index) const;
+    void close(int index) const;
     int index() const;
     void setIndex(int index) const;
     int size() const;

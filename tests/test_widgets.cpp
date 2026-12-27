@@ -687,8 +687,32 @@ static void testTabCloseRequest() {
     allow = true;
     middleClickText(ui, "three");
     CHECK(asked.size() == 2 && asked[1] == 1 && closed.size() == 1 && closed[0] == 1 && tabs.size() == 1 && tabs.text(0) == "one");
-    ui.every(5, [&] { app.quit(); });
+    tabs.add("four");
+    tabs.add("five");
+    tabs.setDirty(1, true);
+    allow = false;
+    ui.add(button("Close four").id("close-four"));
+    ui.on("close-four", [tabs] { tabs.close(1); });
+    clickText(ui, "Close four");
+    CHECK(asked.size() == 3 && asked[2] == 1 && tabs.size() == 3 && tabs.text(1) == "four" && tabs.dirty(1) && closed.size() == 1);
+    allow = true;
+    clickText(ui, "Close four");
+    CHECK(asked.size() == 4 && tabs.size() == 2 && tabs.text(1) == "five" && closed.size() == 2 && closed[1] == 1 && tabs.index() == 1);
+    tabs.close(9);
+    tabs.close(-1);
+    CHECK(asked.size() == 4 && tabs.size() == 2);
+    int ticks = 0;
+    bool timer_closed = false;
+    ui.every(1, [&] {
+        if (ticks++ == 0) {
+            tabs.close(0);
+            return;
+        }
+        timer_closed = tabs.size() == 1 && tabs.text(0) == "five";
+        app.quit();
+    });
     app.run();
+    CHECK(timer_closed && asked.size() == 5);
 }
 
 int main() {

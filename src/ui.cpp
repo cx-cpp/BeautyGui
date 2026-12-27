@@ -7136,7 +7136,7 @@ void Ui::tick() {
         finishAsks();
     }
     if (closed_) return;
-    if (syncTabs(false)) layout();
+    if (syncTabs(true)) layout();
     checkStyle();
     if (changed() || (animation_.active && steadyTime() >= painted_ + kFrameMs)) {
         paint();
@@ -7376,6 +7376,10 @@ void TabBar::remove(int index) const {
     if (list->index > index) --list->index;
     else if (list->index == index) list->index = std::max(0, std::min(index, count - 1));
     ++list->version;
+}
+
+void TabBar::close(int index) const {
+    if (tabEntry(node(), index)) static_cast<Tabs*>(node())->requestClose(index);
 }
 
 int TabBar::index() const {
