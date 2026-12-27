@@ -5236,6 +5236,13 @@ bool Node::addOnPageChange(std::function<void(int)>) { return false; }
 
 bool Node::editCommand(Key) { return false; }
 
+unsigned Node::editState() const { return 0; }
+
+Widget Widget::enabled(std::function<bool()> when) const {
+    if (Node* n = node()) setEnabledWhen(*n, std::move(when));
+    return *this;
+}
+
 void Node::setShortcut(const std::string&) {}
 
 std::string Node::shortcutError() const { return {}; }
@@ -7306,6 +7313,8 @@ void editBox(Node* node, Key key) {
     if (node) node->editCommand(key);
 }
 
+bool editHas(Node* node, unsigned bit) { return node && (node->editState() & bit) != 0; }
+
 }  // namespace
 
 void Input::undo() const { editBox(node(), Key::Z); }
@@ -7331,6 +7340,22 @@ void TextArea::copy() const { editBox(node(), Key::C); }
 void TextArea::paste() const { editBox(node(), Key::V); }
 
 void TextArea::selectAll() const { editBox(node(), Key::A); }
+
+bool Input::hasSelection() const { return editHas(node(), 1); }
+
+bool Input::canUndo() const { return editHas(node(), 2); }
+
+bool Input::canRedo() const { return editHas(node(), 4); }
+
+void Input::erase() const { editBox(node(), Key::Delete); }
+
+bool TextArea::hasSelection() const { return editHas(node(), 1); }
+
+bool TextArea::canUndo() const { return editHas(node(), 2); }
+
+bool TextArea::canRedo() const { return editHas(node(), 4); }
+
+void TextArea::erase() const { editBox(node(), Key::Delete); }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 

@@ -790,6 +790,75 @@ static void testEditCommands() {
     none.copy();
 }
 
+static void testEditState() {
+    Window window{"edit-state", 600, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    ui.setMenuBar(menuBar(
+        menu(
+            "Edit",
+            item("Erase").id("erase").shortcut("F5"),
+            item("Back").id("back").shortcut("F6").enabled(false)
+        )
+    ));
+    int changes = 0;
+    auto box = textarea("").onChange([&] { ++changes; });
+    ui.add(column(box));
+    int erased = 0, backs = 0;
+    ui.on("erase", [&, box] {
+        ++erased;
+        box.erase();
+    });
+    ui.on("back", [&, box] {
+        ++backs;
+        box.undo();
+    });
+    ui.find<Widget>("erase").enabled([box] { return box.hasSelection(); });
+    ui.find<Widget>("back").enabled([box] { return box.canUndo(); });
+    box.setText("hello world");
+    CHECK(!box.hasSelection() && !box.canUndo() && !box.canRedo());
+    clickText(ui, "hello world");
+    press(ui, Key::End);
+    press(ui, Key::F5);
+    press(ui, Key::F6);
+    CHECK(erased == 0 && backs == 0);
+    press(ui, Key::Left, true, true);
+    CHECK(box.hasSelection());
+    press(ui, Key::F5);
+    CHECK(erased == 1 && box.text() == "hello " && !box.hasSelection() && box.canUndo() && changes == 1);
+    press(ui, Key::F5);
+    CHECK(erased == 1);
+    press(ui, Key::F6);
+    CHECK(backs == 1 && box.text() == "hello world" && box.canRedo() && changes == 2);
+    CHECK(box.hasSelection());
+    const TextCommand* t = findText(ui, "hello world");
+    send(ui, EventType::MouseDown, t->x + 3, t->y + 4);
+    send(ui, EventType::MouseUp, t->x + 3, t->y + 4);
+    CHECK(!box.hasSelection());
+    press(ui, Key::F5);
+    CHECK(erased == 1);
+    clickText(ui, "Edit");
+    clickText(ui, "Erase");
+    CHECK(erased == 1);
+    box.erase();
+    CHECK(box.text() == "hello world" && changes == 2);
+    box.setText("other");
+    CHECK(!box.canUndo() && !box.canRedo());
+    auto line = input("");
+    ui.add(line);
+    line.setText("abc");
+    line.selectAll();
+    CHECK(line.hasSelection());
+    line.erase();
+    CHECK(line.text().empty() && line.canUndo() && !line.hasSelection());
+    TextArea empty;
+    empty.erase();
+    CHECK(!empty.hasSelection() && !empty.canUndo() && !empty.canRedo());
+    Widget nothing;
+    nothing.enabled([] { return true; });
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -811,6 +880,7 @@ int main() {
     testPageChange();
     testTabCloseRequest();
     testEditCommands();
+    testEditState();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

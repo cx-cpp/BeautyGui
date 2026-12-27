@@ -271,9 +271,20 @@ protected:
 
     bool editCommand(Key key) override {
         refresh();
-        bool used = command(key, false);
+        bool used = false;
+        if (key == Key::Delete) {
+            used = low() != high();
+            if (used) replace("", Edit::Other);
+        } else {
+            used = command(key, false);
+        }
         notify();
         return used;
+    }
+
+    unsigned editState() const override {
+        if (value_ != known_) return 0;
+        return (low() != high() ? 1u : 0u) | (undo_.empty() ? 0u : 2u) | (redo_.empty() ? 0u : 4u);
     }
 
     bool command(Key key, bool shift) {
