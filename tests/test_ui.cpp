@@ -1,3 +1,4 @@
+#include <string>
 #include <SDL3/SDL.h>
 
 #include <cstdio>
@@ -40,12 +41,13 @@ struct Fixture {
     Renderer renderer{window};
     Ui ui{window, renderer};
     int clicks = 0;
-    bool flag = false;
 
     Fixture() {
-        ui.add(column({}, button("A", [this] { ++clicks; }), checkbox("B", flag)));
+        ui.add(column({}, button({"a", nullptr, nullptr}, "A", nullptr), checkbox({"b", nullptr}, "B", false)));
+        ui.onClick("a", [this](Ui&) { ++clicks; });
         UiAccess::paint(ui);
     }
+    bool flag() { return ui.getChecked("b"); }
 };
 
 static void testLayout() {
@@ -54,7 +56,7 @@ static void testLayout() {
     CHECK(r.size() == 4);
     CHECK(rectIs(r[0], 8, 8, 160, 28));
     CHECK(rectIs(r[2], 12, 50, 16, 16));
-    f.flag = true;
+    f.ui.change("b", true);
     UiAccess::paint(f.ui);
     const auto& r2 = UiAccess::drawList(f.ui).rects();
     CHECK(r2.size() == 5);
@@ -102,19 +104,19 @@ static void testButtonClick() {
 
 static void testCheckboxToggle() {
     Fixture f;
-    CHECK(!f.flag);
+    CHECK(!f.flag());
     click(f.ui, 20, 50);
-    CHECK(f.flag);
+    CHECK(f.flag());
     click(f.ui, 100, 50);
-    CHECK(!f.flag);
+    CHECK(!f.flag());
     click(f.ui, 20, 20);
-    CHECK(!f.flag);
+    CHECK(!f.flag());
 }
 
 static void testRedrawOnlyWhenNeeded() {
     Fixture f;
     CHECK(!UiAccess::needsRedraw(f.ui));
-    f.flag = true;
+    f.ui.change("b", true);
     CHECK(UiAccess::needsRedraw(f.ui));
     UiAccess::paint(f.ui);
     CHECK(!UiAccess::needsRedraw(f.ui));
@@ -136,7 +138,7 @@ static void testRedrawOnlyWhenNeeded() {
 static void testClickChangesOwnVariable() {
     Fixture f;
     click(f.ui, 20, 50);
-    CHECK(f.flag);
+    CHECK(f.flag());
     CHECK(UiAccess::needsRedraw(f.ui));
     UiAccess::paint(f.ui);
     CHECK(!UiAccess::needsRedraw(f.ui));
@@ -245,7 +247,7 @@ static void testRun() {
     push(quit);
     f.ui.run();
     CHECK(f.clicks == 1);
-    CHECK(f.flag);
+    CHECK(f.flag());
     CHECK(UiAccess::closed(f.ui));
 }
 
@@ -255,8 +257,7 @@ static void testBadWindow() {
         Window window("bad", 100, 100);
         Renderer renderer(window);
         Ui ui(window, renderer);
-        bool flag = false;
-        ui.add(column({}, button({}, "A", nullptr), checkbox("B", flag)));
+        ui.add(column({}, button({}, "A", nullptr), checkbox({}, "B", false)));
         UiAccess::paint(ui);
         ui.run();
         CHECK(!UiAccess::closed(ui));
@@ -264,32 +265,21 @@ static void testBadWindow() {
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
 }
 
-static void testToText() {
-    CHECK(detail::toText(42) == "42" && detail::toText(-7L) == "-7");
-    CHECK(detail::toText(true) == "true" && detail::toText(false) == "false");
-    CHECK(detail::toText(0.1f) == "0.1" && detail::toText(2.0) == "2" && detail::toText(1234567.5) == "1234567.5");
-    CHECK(detail::toText(100.0) == "100" && detail::toText(-0.0) == "0" && detail::toText(-1.25) == "-1.25");
-    CHECK(detail::toText('x') == "x");
-}
-
 static void testLabelRedraw() {
     Window window("test", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    int clicks = 0;
-    std::string status = "Ready";
-    const char* fixed = "fixed";
-    ui.add(column({}, button("A", [&] { ++clicks; }), label("Clicked ", clicks, " times"), label(status), label(fixed, std::string("temp"), 3)));
+    ui.add(column({}, button({}, "A", nullptr), label({"count", nullptr}, "Clicked 0 times"), label({"status", nullptr}, "Ready")));
     UiAccess::paint(ui);
     CHECK(!UiAccess::needsRedraw(ui));
-    clicks = 5;
+    ui.change("count", "Clicked 5 times");
     CHECK(UiAccess::needsRedraw(ui));
     UiAccess::paint(ui);
     CHECK(!UiAccess::needsRedraw(ui));
-    status = "Done";
+    ui.change("status", "Done");
     CHECK(UiAccess::needsRedraw(ui));
     UiAccess::paint(ui);
-    status = "Done";
+    ui.change("status", "Done");
     CHECK(!UiAccess::needsRedraw(ui));
 }
 
@@ -297,31 +287,28 @@ static void testButtonText() {
     Window window("test", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    bool playing = false;
     int likes = 0;
-    std::string icon = "A";
-    ui.add(column({}, button(icon, nullptr), button("Like ", likes, [&] { ++likes; }), button(pick(playing, "Stop", "Play"), [&] { playing = !playing; }), label(pick(playing, icon, "-"))));
+    ui.add(column({}, button({"icon", nullptr, nullptr}, "A", nullptr), button({"like", nullptr, nullptr}, "Like 0", nullptr), button({"play", nullptr, nullptr}, "Play", nullptr)));
+    ui.onClick("like", [&likes](Ui& self) {
+        ++likes;
+        self.change("like", "Like " + std::to_string(likes));
+    });
+    ui.onClick("play", [](Ui& self) { self.change("play", self.getText("play") == "Play" ? "Stop" : "Play"); });
     UiAccess::paint(ui);
     CHECK(!UiAccess::needsRedraw(ui));
-    icon = "B";
+    ui.change("icon", "B");
     CHECK(UiAccess::needsRedraw(ui));
     UiAccess::paint(ui);
     CHECK(!UiAccess::needsRedraw(ui));
     click(ui, 20, 56);
-    CHECK(likes == 1);
+    CHECK(likes == 1 && ui.getText("like") == "Like 1");
     CHECK(UiAccess::needsRedraw(ui));
     UiAccess::paint(ui);
     click(ui, 20, 92);
-    CHECK(playing);
+    CHECK(ui.getText("play") == "Stop");
     CHECK(UiAccess::needsRedraw(ui));
     UiAccess::paint(ui);
     CHECK(!UiAccess::needsRedraw(ui));
-    playing = true;
-    CHECK(!UiAccess::needsRedraw(ui));
-    LabelPart part = pick(playing, icon, "-");
-    CHECK(part() == "B");
-    playing = false;
-    CHECK(part() == "-");
 }
 
 static void testCloseCall() {
@@ -329,7 +316,11 @@ static void testCloseCall() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     int after = 0;
-    ui.add(menuBar({}, menu({}, "File", item("Quit", "Ctrl+Q", [&] { ui.close(); }), item("New", "Ctrl+N", [&] { ++after; }))));
+    ui.add(menuBar({}, menu({}, "File", item({"quit", nullptr}, "Quit", nullptr), item({"new", nullptr}, "New", nullptr))));
+    ui.setShortcut("quit", "Ctrl+Q");
+    ui.setShortcut("new", "Ctrl+N");
+    ui.onClick("quit", [](Ui& self) { self.close(); });
+    ui.onClick("new", [&after](Ui&) { ++after; });
     for (SDL_Keycode code : {SDLK_Q, SDLK_N}) {
         SDL_Event s{};
         s.type = SDL_EVENT_KEY_DOWN;
@@ -354,7 +345,6 @@ int main() {
     testHover();
     testClose();
     testRun();
-    testToText();
     testLabelRedraw();
     testButtonText();
     testCloseCall();
