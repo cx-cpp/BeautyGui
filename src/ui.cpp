@@ -1717,9 +1717,29 @@ public:
     }
 
 private:
+    void hookPage(Node& page) {
+        if (page.page_hooked) return;
+        page.page_hooked = true;
+        Node* at = &page;
+        std::function<void(Node&)> walk = [&](Node& node) {
+            const Values& v = node.values;
+            if (v.text || v.flag || v.index || v.get_number)
+                node.addOnChange([this, at] {
+                    for (std::size_t i = 1; i < children.size(); ++i)
+                        if (children[i].get() == at) {
+                            if (on_page_change_) on_page_change_(static_cast<int>(i) - 1);
+                            return;
+                        }
+                });
+            for (const NodePtr& child : node.children) walk(*child);
+        };
+        walk(page);
+    }
+
     void addPage(NodePtr page) {
         if (mode_ == TabsMode::PagesOnly) {
             if (!page) page = std::make_unique<Box>("column", false);
+            hookPage(*page);
             auto button = std::make_unique<TabButton>(*this, count(), nullptr, std::vector<LabelPart>{}, nullptr, nullptr);
             addChild(*bar_, std::move(button));
             children.push_back(std::move(page));
@@ -1758,7 +1778,20 @@ private:
         }
         return true;
     }
+    bool addOnPageChange(std::function<void(int)> f) override {
+        if (mode_ != TabsMode::PagesOnly) return false;
+        if (!on_page_change_) {
+            on_page_change_ = std::move(f);
+        } else {
+            on_page_change_ = [first = std::move(on_page_change_), next = std::move(f)](int i) {
+                first(i);
+                next(i);
+            };
+        }
+        return true;
+    }
     std::function<void(int)> on_closed_;
+    std::function<void(int)> on_page_change_;
     TabSource source_;
     std::size_t built_size_ = 0;
     const void* built_data_ = nullptr;
@@ -5199,6 +5232,8 @@ bool Node::addOnPick(std::function<void(const std::string&)>) { return false; }
 
 bool Node::addOnTabClose(std::function<void(int)>) { return false; }
 
+bool Node::addOnPageChange(std::function<void(int)>) { return false; }
+
 void Node::setShortcut(const std::string&) {}
 
 std::string Node::shortcutError() const { return {}; }
@@ -7567,13 +7602,14 @@ void Ui::on(const std::string& name, std::function<void(const std::string&)> fun
 }
 
 void Ui::on(const std::string& name, const std::string& event, std::function<void(int)> function) {
-    if (event != "close") {
-        idProblem("the event '" + event + "' for '" + name + "' does not pass a number (only close does)");
+    if (event != "close" && event != "change") {
+        idProblem("the event '" + event + "' for '" + name + "' does not pass a number (only close for tab rows and change for pages do)");
         return;
     }
     Node* node = findId(name, nullptr, nullptr);
     if (!node || !function) return;
-    if (!node->addOnTabClose(std::move(function))) idProblem("'" + name + "' has no tabs to close");
+    if (event == "close" && !node->addOnTabClose(std::move(function))) idProblem("'" + name + "' has no tabs to close");
+    if (event == "change" && !node->addOnPageChange(std::move(function))) idProblem("'" + name + "' is not a pages, so change does not pass a page number");
 }
 
 const std::string& Ui::idError() const {
