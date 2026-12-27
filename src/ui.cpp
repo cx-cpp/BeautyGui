@@ -6580,12 +6580,12 @@ Node* Ui::contextAt(float x, float y) {
 Node* Ui::contextOf(const Node* node) {
     if (!node) return nullptr;
     Node* found = !dialogs_.empty() ? wrapperOwning(*dialogs_.back(), node, false) : status_ && owns(*status_, node) ? wrapperOwning(*status_, node, false) : wrapperOwning(*root_, node, false);
-    return found && found->isEnabled() ? found : nullptr;
+    return found && found->isEnabled() && (found->children.empty() || found->children[0]->isEnabled()) ? found : nullptr;
 }
 
 bool Ui::openContext(Node* wrapper, float x, float y) {
     auto* context = dynamic_cast<ContextMenu*>(wrapper);
-    if (!context || !context->isEnabled()) return false;
+    if (!context || !context->isEnabled() || (!context->children.empty() && !context->children[0]->isEnabled())) return false;
     closePopups();
     if (pressed_) {
         pressed_->pressed = false;
