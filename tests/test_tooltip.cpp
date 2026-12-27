@@ -64,18 +64,16 @@ struct Fixture {
     Renderer renderer{window};
     Ui ui{window, renderer};
     double now = 0;
-    int count = 3;
     int saves = 0;
-    bool never = false;
-    bool flag = false;
 
     Fixture() {
         UiAccess::setClock(ui, [this] { return now; });
         ui.setFont(font, 16);
-        ui.add(column({}, row({}, tooltip("Save (Ctrl+S)", button("Save", [this] { ++saves; })), tooltip("Left: ", count, " files", button("Tidy", [this] { --count; })),
-                          tooltip("first\nsecond", checkbox("Auto", flag))),
-                      enabled(never, tooltip("Not now", button({}, "Print", nullptr))),
-                      button({}, "Plain", nullptr)));
+        ui.add(column({}, row({}, button({"save", nullptr, "Save (Ctrl+S)"}, "Save", nullptr), button({"tidy", nullptr, "Left: 3 files"}, "Tidy", nullptr), checkbox({"auto", nullptr}, "Auto", false)),
+                      button({"print", nullptr, "Not now"}, "Print", nullptr), button({}, "Plain", nullptr)));
+        ui.setTooltip("auto", "first\nsecond");
+        ui.setEnabled("print", false);
+        ui.onClick("save", [this](Ui&) { ++saves; });
         CHECK(ui.setStyle("window{padding:0} column{gap:0} row{gap:0}"));
         UiAccess::paint(ui);
     }
@@ -107,7 +105,7 @@ static void testShow() {
     CHECK(shown(f, "Left: 3 files") && !text(f.ui, "Save (Ctrl+S)"));
     box = tipBox(f.ui);
     CHECK(box && std::abs(box->x + box->width / 2 - (58 + 53.0738f / 2)) < 1);
-    f.count = 5;
+    f.ui.setTooltip("tidy", "Left: 5 files");
     CHECK(UiAccess::needsRedraw(f.ui) && shown(f, "Left: 5 files"));
     mouse(f.ui, EventType::MouseMove, 120, 10);
     CHECK(shown(f, "first") && shown(f, "second") && text(f.ui, "second")->y > text(f.ui, "first")->y);
@@ -192,7 +190,7 @@ static void testEdges() {
     double now = 0;
     UiAccess::setClock(ui, [&] { return now; });
     ui.setFont(font, 16);
-    ui.add(column({}, tooltip("Bottom tip", button({}, "Bottom", nullptr))));
+    ui.add(column({}, button({nullptr, nullptr, "Bottom tip"}, "Bottom", nullptr)));
     CHECK(ui.setStyle("window{padding:272px 0 0 360px} button{width:40px}"));
     UiAccess::paint(ui);
     mouse(ui, EventType::MouseMove, 380, 285);
@@ -209,10 +207,10 @@ static void testStyle() {
     double now = 0;
     UiAccess::setClock(ui, [&] { return now; });
     ui.setFont(font, 16);
-    ui.add(column({}, row({}, tooltip("one two three four", button({}, "A", nullptr)), button({}, "B", nullptr)), row({nullptr, "help"}, tooltip("Help", button({}, "C", nullptr))),
-                  style("hidden", tooltip("Gone", button({}, "D", nullptr)))));
+    ui.add(column({}, row({}, button({nullptr, nullptr, "one two three four"}, "A", nullptr), button({}, "B", nullptr)), row({nullptr, "help"}, button({nullptr, nullptr, "Help"}, "C", nullptr)),
+                  row({nullptr, "hidden"}, button({nullptr, nullptr, "Gone"}, "D", nullptr))));
     CHECK(ui.setStyle("window{padding:0} column{gap:0} row{gap:0} tooltip{show-delay:0ms; background:#ff0000; max-width:60px; padding:2px; border-radius:0; box-shadow:none} "
-                      ".help tooltip{background:#00ff00} tooltip.hidden{display:none} row > button{color:#0000ff} button:first-child{border-color:#ff00ff}"));
+                      ".help tooltip{background:#00ff00} .hidden tooltip{display:none} row > button{color:#0000ff} button:first-child{border-color:#ff00ff}"));
     UiAccess::paint(ui);
     const TextCommand* a = text(ui, "A");
     CHECK(a && a->color == (Color{0, 0, 255, 255}));
@@ -247,10 +245,9 @@ static void testLayers() {
     double now = 0;
     UiAccess::setClock(ui, [&] { return now; });
     ui.setFont(font, 16);
-    int pick = 0;
-    bool open = false;
-    ui.add(column({}, tooltip("Pick one", combo(pick, {"alpha", "beta"})), tooltip("Behind", button({}, "Back", nullptr)),
-                  dialog(open, "Box", tooltip("Inside", button({}, "Inner", nullptr)))));
+    ui.add(column({}, dropdown({"pick", nullptr}, {"alpha", "beta"}, 0), button({nullptr, nullptr, "Behind"}, "Back", nullptr),
+                  dialog({"box", nullptr}, "Box", button({nullptr, nullptr, "Inside"}, "Inner", nullptr))));
+    ui.setTooltip("pick", "Pick one");
     CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
     UiAccess::paint(ui);
     click(ui, 10, 10);
@@ -259,7 +256,7 @@ static void testLayers() {
     UiAccess::paint(ui);
     CHECK(text(ui, "beta") && !text(ui, "Pick one"));
     key(ui, Key::Escape);
-    open = true;
+    ui.setVisible("box", true);
     UiAccess::paint(ui);
     mouse(ui, EventType::MouseMove, 10, 40);
     now = 2000;
