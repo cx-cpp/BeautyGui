@@ -498,7 +498,7 @@ static void testOwnedTabBar() {
     first.on("new-tab", "close", [](int) {});
     first.on("tabs", "click", [](int) {});
     CHECK(first.idError().find("'new-tab' has no tabs to close") != std::string::npos);
-    CHECK(first.idError().find("only close does") != std::string::npos);
+    CHECK(first.idError().find("only close for tab rows and change for pages do") != std::string::npos);
     clickText(second, "Untitled");
     CHECK(b.size() == 1);
     first.every(5, [&] { app.quit(); });
@@ -603,6 +603,60 @@ static void testShownAfterFirstFrame() {
     CHECK(!(SDL_GetWindowFlags(native) & SDL_WINDOW_HIDDEN));
 }
 
+static void testPageChange() {
+    App app;
+    app.add(Component([] {
+        return titleBar(
+            tabbar({"one", "two"}).pages("documents").id("tabs")
+        );
+    }));
+    app.add(Component([] { return pages([] { return textarea(""); }).id("documents"); }));
+    Ui& ui = app.open("change", 600, 400);
+    ui.setFont(font, 16);
+    auto tabs = ui.find<TabBar>("tabs");
+    auto documents = ui.find<Pages>("documents");
+    std::vector<int> changed;
+    ui.on("documents", "change", [&changed, tabs](int index) {
+        changed.push_back(index);
+        tabs.setDirty(index, true);
+    });
+    documents.at<TextArea>(0).setText("first");
+    documents.at<TextArea>(1).setText("second");
+    ui.paint();
+    CHECK(changed.empty());
+    clickText(ui, "two");
+    clickText(ui, "second");
+    typeText(ui, "x");
+    CHECK(changed.size() == 1 && changed[0] == 1);
+    tabs.add("three");
+    clickText(ui, "one");
+    clickText(ui, "first");
+    typeText(ui, "y");
+    CHECK(changed.size() == 2 && changed[1] == 0);
+    middleClickText(ui, "one");
+    CHECK(tabs.size() == 2 && tabs.text(0) == "two");
+    const TextCommand* body = findText(ui, "xsecond");
+    CHECK(body);
+    if (body) {
+        send(ui, EventType::MouseDown, body->x + 2, body->y + 4);
+        send(ui, EventType::MouseUp, body->x + 2, body->y + 4);
+    }
+    typeText(ui, "z");
+    CHECK(changed.size() == 3 && changed[2] == 0);
+    int bound_page = 0;
+    std::string a = "a", b = "b";
+    ui.add(pages(bound_page, textarea("", a), textarea("", b)).id("bound"));
+    std::vector<int> bound_changed;
+    ui.on("bound", "change", [&](int index) { bound_changed.push_back(index); });
+    clickText(ui, "a");
+    typeText(ui, "q");
+    CHECK(bound_changed.size() == 1 && bound_changed[0] == 0);
+    ui.on("tabs", "change", [](int) {});
+    CHECK(ui.idError().find("'tabs' is not a pages") != std::string::npos);
+    ui.every(5, [&] { app.quit(); });
+    app.run();
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -621,6 +675,7 @@ int main() {
     testOwnedTabBar();
     testLinkedPages();
     testShownAfterFirstFrame();
+    testPageChange();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

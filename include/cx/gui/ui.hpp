@@ -317,6 +317,7 @@ public:
     std::string id;
     Values values;
     std::shared_ptr<void> own;
+    bool page_hooked = false;
     std::weak_ptr<Link> link;
     bool shown_enabled = true;
     std::vector<NodePtr> children;
@@ -417,6 +418,7 @@ public:
     virtual void addOnOpen(std::function<void()> callback);
     virtual bool addOnPick(std::function<void(const std::string&)> callback);
     virtual bool addOnTabClose(std::function<void(int)> callback);
+    virtual bool addOnPageChange(std::function<void(int)> callback);
     virtual void setShortcut(const std::string& keys);
     virtual std::string shortcutError() const;
     static void chain(std::function<void()>& slot, std::function<void()> callback);
