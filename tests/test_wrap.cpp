@@ -84,7 +84,7 @@ static void testNewlines() {
 
 static void testParents() {
     std::string text = "some words that are too long for the small window";
-    View v(column({}, label(text), button({}, "OK", nullptr)), "", 150, 300);
+    View v(column({}, label({}, text), button({}, "OK", nullptr)), "", 150, 300);
     CHECK(v.lines().size() > 3);
     const Node& l = *v.root->children[0];
     CHECK(l.rect.width <= 150.01f);
@@ -92,11 +92,11 @@ static void testParents() {
     CHECK(near(v.root->children[1]->rect.y, l.rect.height));
     for (const TextCommand& t : UiAccess::drawList(v.ui).texts()) CHECK(t.x + wide(t.text) <= 150.05f);
 
-    View cards(row({}, column({}, label(text)), column({}, label(text))), "row{flex-grow:1} column{flex:1}", 300, 300);
+    View cards(row({}, column({}, label({}, text)), column({}, label({}, text))), "row{flex-grow:1} column{flex:1}", 300, 300);
     CHECK(near(cards.root->children[0]->rect.width, 150) && near(cards.root->children[1]->rect.x, 150));
     CHECK(near(cards.root->children[0]->children[0]->rect.height, l.rect.height));
 
-    View side(row({}, button({}, "OK", nullptr), label(text)), "", 200, 300);
+    View side(row({}, button({}, "OK", nullptr), label({}, text)), "", 200, 300);
     float ok = side.root->children[0]->natural_width;
     CHECK(near(side.root->children[0]->rect.width, ok));
     CHECK(std::fabs(side.root->children[1]->rect.x - ok) <= 0.5f && ok + side.root->children[1]->rect.width <= 200.05f);
@@ -106,10 +106,10 @@ static void testParents() {
     CHECK((whole.lines() == Lines{"longest", "word", "a fixed button"}));
     CHECK(whole.root->children[0]->rect.width >= wide("longest") - 0.05f);
 
-    View corner(column({}, label(text)), "column{flex-grow:1} label{position:absolute;right:10px;top:0}", 150, 300);
+    View corner(column({}, label({}, text)), "column{flex-grow:1} label{position:absolute;right:10px;top:0}", 150, 300);
     CHECK(near(corner.root->children[0]->rect.width, 140) && near(corner.root->children[0]->rect.x, 0));
 
-    View scrolls(scroll(40, label(text)), "", 150, 300);
+    View scrolls(column({nullptr, "box"}, label({}, text)), ".box{height:40px;overflow-y:auto}", 150, 300);
     CHECK(scrolls.root->rect.width <= 150.01f);
     for (const TextCommand& t : UiAccess::drawList(scrolls.ui).texts()) CHECK(t.x + wide(t.text) <= 140.05f);
 }
@@ -117,7 +117,7 @@ static void testParents() {
 static void testLongWordInRow() {
     std::string word(60, 'a');
     std::string css = "row{flex-grow:1} column{flex:1;padding:10px}";
-    View cards(row({}, column({}, label(word)), column({}, label({}, "two words"), label({}, "short"))), css, 300, 300);
+    View cards(row({}, column({}, label({}, word)), column({}, label({}, "two words"), label({}, "short"))), css, 300, 300);
     CHECK(near(cards.root->children[0]->rect.width, 150) && near(cards.root->children[1]->rect.x, 150));
     for (std::size_t i = 0; i + 3 < UiAccess::drawList(cards.ui).texts().size(); ++i) {
         const TextCommand& t = UiAccess::drawList(cards.ui).texts()[i];
@@ -129,29 +129,29 @@ static void testLongWordInRow() {
     CHECK(joined == word);
 
     int roomy = static_cast<int>(wide(word)) + 20 + 100;
-    View equal(row({}, column({}, label(word)), column({}, label({}, "two words"))), css, roomy, 300);
+    View equal(row({}, column({}, label({}, word)), column({}, label({}, "two words"))), css, roomy, 300);
     CHECK(near(equal.root->children[0]->rect.width, static_cast<float>(roomy) / 2));
     CHECK(near(equal.root->children[1]->rect.width, static_cast<float>(roomy) / 2));
     View buttons(row({}, column({}, button({}, "a wide button that stays whole", nullptr)), column({}, label({}, "a"))), "column{flex:1}", 260, 300);
     CHECK(near(buttons.root->children[0]->rect.width, wide("a wide button that stays whole") + 24));
-    View lines(row({}, column({}, label(word)), column({}, label({}, "two words"))), css + "row{flex-wrap:wrap}", roomy, 300);
+    View lines(row({}, column({}, label({}, word)), column({}, label({}, "two words"))), css + "row{flex-wrap:wrap}", roomy, 300);
     CHECK(near(lines.root->children[0]->rect.y, 0) && lines.root->children[0]->rect.width >= wide(word));
 
-    View pair(row({}, label({}, "Name"), label(word)), "", 200, 300);
+    View pair(row({}, label({}, "Name"), label({}, word)), "", 200, 300);
     CHECK(pair.lines()[0] == "Name");
     CHECK(near(pair.root->children[0]->rect.width, wide("Name")));
     CHECK(pair.root->children[1]->rect.x + pair.root->children[1]->rect.width <= 200.55f);
 
-    View nested(row({}, column({}, row({}, column({}, label(word)), button({}, "OK", nullptr))), column({}, label(word))), "column{flex:1}", 300, 300);
+    View nested(row({}, column({}, row({}, column({}, label({}, word)), button({}, "OK", nullptr))), column({}, label({}, word))), "column{flex:1}", 300, 300);
     CHECK(near(nested.root->children[1]->rect.x, 150));
     const Node& ok = *nested.root->children[0]->children[0]->children[1];
     CHECK(ok.rect.x + ok.rect.width <= 150.55f);
 
-    View box(scroll(40, label(word)), "", 150, 300);
+    View box(column({nullptr, "box"}, label({}, word)), ".box{height:40px;overflow-y:auto}", 150, 300);
     CHECK(box.root->rect.width <= 150.01f && box.lines().size() > 1);
-    View corner(column({}, label(word)), "column{flex-grow:1} label{position:absolute;left:10px;top:0}", 150, 300);
+    View corner(column({}, label({}, word)), "column{flex-grow:1} label{position:absolute;left:10px;top:0}", 150, 300);
     CHECK(near(corner.root->children[0]->rect.width, 140));
-    View kept(row({}, column({}, label(word))), "column{min-width:400px}", 300, 300);
+    View kept(row({}, column({}, label({}, word))), "column{min-width:400px}", 300, 300);
     CHECK(near(kept.root->children[0]->rect.width, 400));
 }
 
@@ -220,11 +220,10 @@ static void testErrors() {
 }
 
 static void testChanges() {
-    std::string text = "short";
-    View v(column({}, label(text), button({}, "OK", nullptr)), "", 150, 300);
+    View v(column({}, label({"text", nullptr}, "short"), button({}, "OK", nullptr)), "", 150, 300);
     float before = v.root->children[1]->rect.y;
     CHECK(!UiAccess::needsRedraw(v.ui));
-    text = "a much longer text that needs several lines";
+    v.ui.change("text", "a much longer text that needs several lines");
     CHECK(UiAccess::needsRedraw(v.ui));
     UiAccess::paint(v.ui);
     CHECK(v.root->children[1]->rect.y > before + 15);
