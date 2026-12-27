@@ -1359,6 +1359,55 @@ static void testColumn() {
     CHECK(empty.column() == 0);
 }
 
+static void testZoom() {
+    Window window{"zoom", 500, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    auto box = textarea("", 4);
+    auto name = input("Name");
+    ui.add(column(box, name));
+    std::string longLine;
+    for (int i = 0; i < 12; ++i) longLine += "word ";
+    box.setText("alpha\n" + longLine + "end");
+    name.setText("plain");
+    CHECK(box.zoom() == 100);
+    auto first = textsWith(ui, "alpha");
+    CHECK(first.size() == 1 && first[0]->size == 16);
+    std::size_t wide16 = textsWith(ui, "word")[0]->text.size();
+    CHECK(box.find("pha"));
+    std::string selected = box.selectedText();
+    box.setZoom(200);
+    CHECK(box.zoom() == 200);
+    ui.paint();
+    first = textsWith(ui, "alpha");
+    CHECK(first.size() == 1 && first[0]->size == 32);
+    CHECK(textsWith(ui, "plain").size() == 1 && textsWith(ui, "plain")[0]->size == 16);
+    CHECK(!textsWith(ui, "word").empty() && textsWith(ui, "word")[0]->text.size() < wide16);
+    CHECK(box.selectedText() == selected && box.line() == 1 && box.column() == 6);
+    CHECK(box.goToLine(2) && box.line() == 2);
+    CHECK(ui.setStyle("textarea { font-size: 20px; }"));
+    box.goToLine(1);
+    ui.paint();
+    first = textsWith(ui, "alpha");
+    CHECK(!first.empty() && first[0]->size == 40);
+    box.setZoom(5);
+    CHECK(box.zoom() == 10);
+    box.setZoom(900);
+    CHECK(box.zoom() == 500);
+    box.setZoom(100);
+    ui.paint();
+    first = textsWith(ui, "alpha");
+    CHECK(!first.empty() && first[0]->size == 20);
+    box.setWrap(false);
+    box.setZoom(300);
+    ui.paint();
+    CHECK(textsWith(ui, "word").size() == 1);
+    TextArea empty;
+    empty.setZoom(150);
+    CHECK(empty.zoom() == 0);
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1391,6 +1440,7 @@ int main() {
     testGoToLine();
     testWordWrap();
     testColumn();
+    testZoom();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

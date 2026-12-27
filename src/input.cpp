@@ -679,9 +679,13 @@ public:
 
     int wrapping() const override { return wraps() ? 1 : 0; }
 
+    void setZoomPercent(int percent) override { zoom_ = std::clamp(percent, 10, 500); }
+
+    int zoomPercent() const override { return zoom_; }
+
     void measure(const TextStyle& style) override {
         refresh();
-        style_ = style;
+        style_ = zoomed(style);
         prepareParts(style);
         bar_.prepare(style);
         side_bar_.prepare(style);
@@ -698,7 +702,7 @@ public:
         wrap();
         float step = lineStep(style_);
         if (!wraps()) side_scroll_ = std::clamp(side_scroll_, 0.f, maxSideScroll());
-        if (edits_ != placed_edits_ || !(view_ == placed_view_) || wraps() != placed_wrap_) {
+        if (edits_ != placed_edits_ || !(view_ == placed_view_) || wraps() != placed_wrap_ || zoom_ != placed_zoom_) {
             std::size_t k = lineOf(caretPos(), upstream());
             float top = static_cast<float>(k) * step;
             if (top < scroll_) scroll_ = top;
@@ -719,11 +723,13 @@ public:
         float thick = side_bar_.width();
         side_bar_.place(Rect{rect.x + padding().left, std::round(rect.y + rect.height - (border().bottom + padding().bottom + thick) / 2), innerWidth(), thick}, innerWidth(), contentWidth(), side_scroll_);
         placed_wrap_ = wraps();
+        placed_zoom_ = zoom_;
         placed_edits_ = edits_;
         placed_view_ = view_;
     }
 
-    void paint(DrawList& list, const TextStyle& style) const override {
+    void paint(DrawList& list, const TextStyle& base) const override {
+        TextStyle style = zoomed(base);
         if (!hasFont(style)) return;
 
         Color ink = textColor(style, disabled);
@@ -780,7 +786,7 @@ public:
         return Rect{x, rowY(k) - 1, caretWidth(), textHeight(style_) + 2};
     }
 
-    bool changed() const override { return scroll_ != shown_scroll_ || side_scroll_ != shown_side_scroll_ || wraps() != placed_wrap_ || TextBox::changed(); }
+    bool changed() const override { return scroll_ != shown_scroll_ || side_scroll_ != shown_side_scroll_ || wraps() != placed_wrap_ || zoom_ != placed_zoom_ || TextBox::changed(); }
 
     void synced() override {
         shown_scroll_ = scroll_;
@@ -986,6 +992,13 @@ private:
 
     bool wraps() const { return wrap_override_ ? *wrap_override_ : style_.wrap; }
 
+    TextStyle zoomed(const TextStyle& style) const {
+        TextStyle out = style;
+        out.size = std::max(1, static_cast<int>(std::lround(static_cast<float>(style.size) * static_cast<float>(zoom_) / 100.f)));
+        out.line_px = style.line_px * static_cast<float>(zoom_) / 100.f;
+        return out;
+    }
+
     float contentWidth() const {
         float widest = 0;
         for (const Line& line : lines_) widest = std::max(widest, line.width);
@@ -1058,6 +1071,8 @@ private:
     ScrollBar bar_;
     ScrollBar side_bar_{true};
     std::optional<bool> wrap_override_;
+    int zoom_ = 100;
+    int placed_zoom_ = 100;
     bool placed_wrap_ = true;
     float side_scroll_ = 0;
     float shown_side_scroll_ = 0;
