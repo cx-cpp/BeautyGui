@@ -5238,6 +5238,8 @@ bool Node::editCommand(Key) { return false; }
 
 unsigned Node::editState() const { return 0; }
 
+bool Node::findText(const std::string&, const FindOptions&) { return false; }
+
 Widget Widget::enabled(std::function<bool()> when) const {
     if (Node* n = node()) setEnabledWhen(*n, std::move(when));
     return *this;
@@ -7356,6 +7358,10 @@ bool TextArea::canUndo() const { return editHas(node(), 2); }
 bool TextArea::canRedo() const { return editHas(node(), 4); }
 
 void TextArea::erase() const { editBox(node(), Key::Delete); }
+
+bool Input::find(const std::string& text, FindOptions options) const { return node() && node()->findText(text, options); }
+
+bool TextArea::find(const std::string& text, FindOptions options) const { return node() && node()->findText(text, options); }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 

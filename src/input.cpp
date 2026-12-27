@@ -282,6 +282,50 @@ protected:
         return used;
     }
 
+    bool findText(const std::string& text, const FindOptions& options) override {
+        refresh();
+        std::size_t n = text.size();
+        if (n == 0 || n > value_.size()) return false;
+        auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        auto matches = [&](std::size_t pos) {
+            if ((static_cast<unsigned char>(value_[pos]) & 0xC0) == 0x80) return false;
+            for (std::size_t i = 0; i < n; ++i)
+                if (options.matchCase ? value_[pos + i] != text[i] : lower(value_[pos + i]) != lower(text[i])) return false;
+            return true;
+        };
+        std::size_t last = value_.size() - n;
+        std::size_t found = std::string::npos;
+        if (options.backward) {
+            for (std::size_t pos = std::min(last + 1, low() >= n ? low() - n + 1 : 0); pos-- > 0;)
+                if (matches(pos)) {
+                    found = pos;
+                    break;
+                }
+            if (found == std::string::npos && options.wrap)
+                for (std::size_t pos = last + 1; pos-- > 0;)
+                    if (matches(pos)) {
+                        found = pos;
+                        break;
+                    }
+        } else {
+            for (std::size_t pos = high(); pos <= last; ++pos)
+                if (matches(pos)) {
+                    found = pos;
+                    break;
+                }
+            if (found == std::string::npos && options.wrap)
+                for (std::size_t pos = 0; pos <= last; ++pos)
+                    if (matches(pos)) {
+                        found = pos;
+                        break;
+                    }
+        }
+        if (found == std::string::npos) return false;
+        last_edit_ = Edit::None;
+        select(found, found + n);
+        return true;
+    }
+
     unsigned editState() const override {
         if (value_ != known_) return 0;
         return (low() != high() ? 1u : 0u) | (undo_.empty() ? 0u : 2u) | (redo_.empty() ? 0u : 4u);

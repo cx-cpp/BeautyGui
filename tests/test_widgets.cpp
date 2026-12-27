@@ -859,6 +859,51 @@ static void testEditState() {
     nothing.enabled([] { return true; });
 }
 
+static void testFind() {
+    Window window{"find", 600, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    int changes = 0;
+    auto box = textarea("", 3).onChange([&] { ++changes; });
+    ui.add(column(box));
+    std::string text = "안녕 hello\nHello 세계\n";
+    for (int i = 0; i < 30; ++i) text += "line\n";
+    text += "안녕 끝 HELLO";
+    box.setText(text);
+    ui.paint();
+    auto selected = [&] {
+        box.copy();
+        return readClipboard();
+    };
+    CHECK(box.find("hello") && selected() == "hello");
+    CHECK(box.find("hello") && selected() == "Hello");
+    CHECK(box.find("hello") && selected() == "HELLO");
+    CHECK(findText(ui, "안녕 끝 HELLO"));
+    CHECK(box.find("hello") && selected() == "hello");
+    CHECK(!box.find("hello", {.matchCase = true, .wrap = false}));
+    CHECK(selected() == "hello");
+    CHECK(box.find("Hello", {.matchCase = true}) && selected() == "Hello");
+    CHECK(!box.find("Hello", {.matchCase = true, .wrap = false}) && selected() == "Hello");
+    CHECK(box.find("안녕") && selected() == "안녕");
+    CHECK(findText(ui, "안녕 끝 HELLO"));
+    CHECK(box.find("안녕", {.backward = true}) && selected() == "안녕");
+    CHECK(!findText(ui, "안녕 끝 HELLO") && findText(ui, "안녕 hello"));
+    CHECK(!box.find("안녕", {.backward = true, .wrap = false}));
+    CHECK(box.find("안녕", {.backward = true}) && findText(ui, "안녕 끝 HELLO"));
+    CHECK(box.find("녕", {.wrap = false}) == false || selected() == "녕");
+    CHECK(!box.find("없음") && !box.find("") && !box.canUndo() && changes == 0);
+    CHECK(!box.find(std::string("\x95")));
+    auto line = input("");
+    ui.add(line);
+    line.setText("abc ABC abc");
+    CHECK(line.find("ABC", {.matchCase = true}) && line.find("abc") && line.find("abc"));
+    line.erase();
+    CHECK(line.text() == " ABC abc");
+    TextArea empty;
+    CHECK(!empty.find("a"));
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -881,6 +926,7 @@ int main() {
     testTabCloseRequest();
     testEditCommands();
     testEditState();
+    testFind();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

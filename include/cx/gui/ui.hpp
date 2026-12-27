@@ -100,6 +100,12 @@ public:
     NodePtr&& tooltip(Parts&&... parts) &&;
 };
 
+struct FindOptions {
+    bool matchCase = false;
+    bool backward = false;
+    bool wrap = true;
+};
+
 namespace detail {
 struct Link {
     Node* node = nullptr;
@@ -198,6 +204,7 @@ public:
     bool canUndo() const;
     bool canRedo() const;
     void erase() const;
+    bool find(const std::string& text, FindOptions options = {}) const;
     static const char* kind() { return "input"; }
     static bool accepts(const detail::Node& node);
 };
@@ -217,6 +224,7 @@ public:
     bool canUndo() const;
     bool canRedo() const;
     void erase() const;
+    bool find(const std::string& text, FindOptions options = {}) const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -449,6 +457,7 @@ public:
     virtual bool addOnPageChange(std::function<void(int)> callback);
     virtual bool editCommand(Key key);
     virtual unsigned editState() const;
+    virtual bool findText(const std::string& text, const FindOptions& options);
     virtual void setShortcut(const std::string& keys);
     virtual std::string shortcutError() const;
     static void chain(std::function<void()>& slot, std::function<void()> callback);
