@@ -4937,6 +4937,14 @@ Node* wrapperOwning(Node& node, const Node* target, bool tips) {
     return kind && owns(node, target) ? &node : nullptr;
 }
 
+void applyVisible(Node& node) {
+    if (node.visible_when) {
+        node.shown_visible = node.visible_when();
+        if (!node.shown_visible) node.layout.hidden = true;
+    }
+    for (const NodePtr& child : node.children) applyVisible(*child);
+}
+
 void collectDialogs(Node& node, std::vector<Node*>& out, bool blocked) {
     auto* dialog = dynamic_cast<DialogBox*>(&node);
     if (dialog && !blocked) out.push_back(dialog);
@@ -4973,7 +4981,7 @@ void Node::updateEnabled(bool parent_enabled) {
     for (const NodePtr& child : children) child->updateEnabled(!disabled);
 }
 
-bool Node::needsPaint() const { return shown_enabled != isEnabled() || changed(); }
+bool Node::needsPaint() const { return shown_enabled != isEnabled() || visibilityChanged() || changed(); }
 
 const char* Node::type() const { return ""; }
 
@@ -5283,6 +5291,22 @@ bool Node::findText(const std::string&, const FindOptions&) { return false; }
 
 void Node::setModified(bool) {}
 
+void Node::replaceText(const std::string&) {}
+
+int Node::replaceAllText(const std::string&, const std::string&, const FindOptions&) { return 0; }
+
+bool Node::visibilityChanged() const { return visible_when && shown_visible != visible_when(); }
+
+Widget Widget::visible(std::function<bool()> when) const {
+    if (Node* n = node()) n->visible_when = std::move(when);
+    return *this;
+}
+
+NodePtr&& NodePtr::visible(std::function<bool()> when) && {
+    if (*this) (*this)->visible_when = std::move(when);
+    return std::move(*this);
+}
+
 Widget Widget::enabled(std::function<bool()> when) const {
     if (Node* n = node()) setEnabledWhen(*n, std::move(when));
     return *this;
@@ -5329,7 +5353,7 @@ void Node::click() {}
 
 bool Node::changed() const {
     for (const NodePtr& child : children)
-        if (child->layout.hidden ? child->shown_enabled != child->isEnabled() : child->needsPaint()) return true;
+        if (child->layout.hidden ? child->shown_enabled != child->isEnabled() || child->visibilityChanged() : child->needsPaint()) return true;
     return false;
 }
 
@@ -6191,6 +6215,8 @@ void Ui::layout() {
     if (toasts_ && !toasts_->children.empty()) bars.push_back(toasts_.get());
     if (sheet_->usesScheme()) sheet_->setDark(Window::darkTheme());
     sheet_->apply(content, bars, animation_, root_.get());
+    applyVisible(*root_);
+    for (Node* bar : bars) applyVisible(*bar);
     if (listOpen() && !reachable(*root_, popup_) && !(title_ && reachable(*title_, popup_)) && !(status_ && reachable(*status_, popup_))) closePopups();
     TextStyle base = content.styled(style_);
     if (title_ && !title_->layout.hidden) {
@@ -7571,6 +7597,18 @@ bool TextArea::modified() const { return editHas(node(), 8); }
 void TextArea::setModified(bool modified) const {
     if (node()) node()->setModified(modified);
 }
+
+void Input::replace(const std::string& text) const {
+    if (node()) node()->replaceText(text);
+}
+
+int Input::replaceAll(const std::string& find, const std::string& with, FindOptions options) const { return node() ? node()->replaceAllText(find, with, options) : 0; }
+
+void TextArea::replace(const std::string& text) const {
+    if (node()) node()->replaceText(text);
+}
+
+int TextArea::replaceAll(const std::string& find, const std::string& with, FindOptions options) const { return node() ? node()->replaceAllText(find, with, options) : 0; }
 
 bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
 
