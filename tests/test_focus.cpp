@@ -65,18 +65,23 @@ struct Fixture {
     Window window{"focus", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    std::string name;
-    bool agree = false;
-    int quality = 0;
-    int volume = 50;
     int cancels = 0;
     int sends = 0;
 
     Fixture() {
-        ui.add(column({}, style("i", input("Name", name)), style("k", checkbox("Agree", agree)), style("c", combo(quality, {"Low", "Medium", "High"})), style("s", slider(volume, 0, 100)),
-                      row({}, style("a", button("Cancel", [this] { ++cancels; })), enabled(agree, style("b", button("Send", [this] { ++sends; }))))));
+        ui.add(column({}, input({"name", "i"}, "Name", ""), checkbox({"agree", "k"}, "Agree", false), dropdown({"quality", "c"}, {"Low", "Medium", "High"}, 0), slider({"volume", "s"}, 0, 100, 50),
+                      row({}, button({"cancel", "a", nullptr}, "Cancel", nullptr), button({"send", "b", nullptr}, "Send", nullptr))));
+        ui.setEnabled("send", false);
+        ui.onClick("cancel", [this](Ui&) { ++cancels; });
+        ui.onClick("send", [this](Ui&) { ++sends; });
+        ui.onChange("agree", [](Ui& self) { self.setEnabled("send", self.getChecked("agree")); });
         CHECK(ui.setStyle(kMarks));
         UiAccess::paint(ui);
+    }
+    bool agree() { return ui.getChecked("agree"); }
+    void setAgree(bool on) {
+        ui.change("agree", on);
+        ui.setEnabled("send", on);
     }
 };
 
@@ -91,7 +96,7 @@ static void testOrder() {
         key(f.ui, Key::Tab, true);
         CHECK(focused(f.ui) == expected);
     }
-    f.agree = true;
+    f.setAgree(true);
     tabs(f.ui, 2);
     CHECK(focused(f.ui) == 5);
     key(f.ui, Key::Tab);
@@ -120,32 +125,32 @@ static void testKeys() {
     tabs(f.ui, 3, true);
     CHECK(focused(f.ui) == 2);
     key(f.ui, Key::Space);
-    CHECK(f.agree);
+    CHECK(f.agree());
     key(f.ui, Key::Space, false, false, true);
     key(f.ui, Key::Enter);
-    CHECK(f.agree);
+    CHECK(f.agree());
     key(f.ui, Key::Space);
-    CHECK(!f.agree);
+    CHECK(!f.agree());
     key(f.ui, Key::Space);
-    CHECK(f.agree);
-    CHECK(f.cancels == 2 && f.quality == 0 && f.volume == 50);
+    CHECK(f.agree());
+    CHECK(f.cancels == 2 && f.ui.getIndex("quality") == 0 && f.ui.getNumber("volume") == 50);
 
     tabs(f.ui, 4);
     CHECK(focused(f.ui) == 6);
     key(f.ui, Key::Enter);
     CHECK(f.sends == 1);
-    f.agree = false;
+    f.setAgree(false);
     key(f.ui, Key::Enter);
     key(f.ui, Key::Space);
     CHECK(f.sends == 1);
     CHECK(focused(f.ui) == 0);
-    CHECK(f.name.empty());
+    CHECK(f.ui.getText("name").empty());
 }
 
 static void testClick() {
     Fixture f;
     click(f.ui, 20, 58);
-    CHECK(f.agree);
+    CHECK(f.agree());
     CHECK(focused(f.ui) == 2);
     click(f.ui, 20, 144);
     CHECK(f.cancels == 1);
@@ -169,10 +174,10 @@ static void testTitleBar() {
     Ui ui(window, renderer);
     int clicks = 0;
     int pages = 0;
-    bool keep = false;
-    std::string search;
-    ui.add(titleBar({}, style("a", button("mine", [&] { ++clicks; })), style("k", checkbox("keep", keep)), style("i", input("Search", search))));
-    ui.add(style("b", button("page", [&] { ++pages; })));
+    ui.add(titleBar({}, button({"mine", "a", nullptr}, "mine", nullptr), checkbox({"keep", "k"}, "keep", false), input({nullptr, "i"}, "Search", "")));
+    ui.add(button({"page", "b", nullptr}, "page", nullptr));
+    ui.onClick("mine", [&clicks](Ui&) { ++clicks; });
+    ui.onClick("page", [&pages](Ui&) { ++pages; });
     CHECK(ui.setStyle("titlebar { padding: 0; gap: 10px; height: 50px; } titlebar > button { width: 60px; height: 20px; } titlebar > checkbox { width: 60px; height: 20px; } "
                       "titlebar input { width: 80px; height: 20px; } " +
                       kMarks));
@@ -187,11 +192,11 @@ static void testTitleBar() {
     CHECK(clicks == 1);
     CHECK(focused(ui) == 0);
     click(ui, 100, 25);
-    CHECK(keep);
+    CHECK(ui.getChecked("keep"));
     CHECK(focused(ui) == 0);
     key(ui, Key::Space);
     key(ui, Key::Enter);
-    CHECK(clicks == 1 && keep && pages == 0);
+    CHECK(clicks == 1 && ui.getChecked("keep") && pages == 0);
 }
 
 static void testOutline() {
@@ -238,8 +243,7 @@ static void testShapes() {
     Window window("shapes", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    bool on = false;
-    ui.add(column({}, checkbox("c", on), button({}, "b", nullptr)));
+    ui.add(column({}, checkbox({}, "c", false), button({}, "b", nullptr)));
     CHECK(ui.setStyle("checkbox:focus::box{outline:2px solid #ff0000} button{border:1px solid}"));
     const RectCommand* edge = box(ui, 8, 44, 160, 28, true);
     CHECK(edge && edge->shape.border[0] == 1 && edge->color != (Color{91, 140, 255, 255}));
