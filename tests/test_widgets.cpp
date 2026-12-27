@@ -469,12 +469,14 @@ static void testOwnedTabBar() {
     CHECK(a.data(0) == "C:/a.txt" && a.data(1).empty() && a.data(2) == "C:/todo.txt" && b.data(0).empty());
     a.setText(1, "renamed.txt");
     a.setDirty(1, true);
+    CHECK(a.dirty(1) && !a.dirty(0) && !a.dirty(7) && !a.dirty(-1));
     CHECK(a.text(1) == "renamed.txt" && findText(first, "renamed.txt") && !findText(first, "notes.txt"));
     int at_close = -1;
     first.on("tabs", "close", [&](int) { at_close = changes; });
     middleClickText(first, "renamed.txt");
     CHECK(a.size() == 2 && a.text(0) == "Untitled" && a.text(1) == "todo.txt");
     CHECK(a.data(0) == "C:/a.txt" && a.data(1) == "C:/todo.txt");
+    CHECK(!a.dirty(0) && !a.dirty(1));
     CHECK(closed.size() == 1 && closed[0] == 1 && a.index() == 1 && changes == 2 && at_close == 1);
     clickText(first, "Untitled");
     CHECK(a.index() == 0 && changes == 3);
