@@ -93,22 +93,26 @@ static bool picked(Ui& ui, const std::string& label) {
 static Font font;
 
 
+static const char* const kSheet = "window{padding:0} column{gap:0} list{height:122px}";
+
 struct Fixture {
     Window window{"list", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    int file = 0;
     int changes = 0;
     int opens = 0;
-    bool on = true;
     std::vector<std::string> files{"main.cpp", "ui.cpp", "style.css", "README.md", "box.cpp", "css.cpp", "draw.cpp", "font.cpp", "image.cpp", "input.cpp"};
 
-    Fixture(int rows = 4) {
+    Fixture() {
         ui.setFont(font, 16);
-        ui.add(column({}, enabled(on, list(file, files, rows, [this] { ++changes; }, [this] { ++opens; })), button({}, "After", nullptr)));
-        CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
+        ui.add(column({}, list({"files", nullptr}, files, 0), button({}, "After", nullptr)));
+        ui.onChange("files", [this](Ui&) { ++changes; });
+        ui.onOpen("files", [this](Ui&, int) { ++opens; });
+        CHECK(ui.setStyle(kSheet));
         UiAccess::paint(ui);
     }
+    int file() { return ui.getIndex("files"); }
+    void setFiles() { ui.change("files", files); }
 };
 
 static void testLook() {
@@ -131,15 +135,15 @@ static void testLook() {
 static void testClick() {
     Fixture f;
     click(f.ui, 40, 72);
-    CHECK(f.file == 2 && f.changes == 1 && f.opens == 0 && picked(f.ui, "style.css") && ring(f.ui));
+    CHECK(f.file() == 2 && f.changes == 1 && f.opens == 0 && picked(f.ui, "style.css") && ring(f.ui));
     click(f.ui, 40, 72);
-    CHECK(f.file == 2 && f.changes == 1);
+    CHECK(f.file() == 2 && f.changes == 1);
     doubleClick(f.ui, 40, 100);
-    CHECK(f.file == 3 && f.changes == 2 && f.opens == 1);
+    CHECK(f.file() == 3 && f.changes == 2 && f.opens == 1);
     click(f.ui, 20, 200);
-    CHECK(!ring(f.ui) && f.file == 3);
+    CHECK(!ring(f.ui) && f.file() == 3);
     click(f.ui, 2, 2);
-    CHECK(ring(f.ui) && f.file == 3);
+    CHECK(ring(f.ui) && f.file() == 3);
 }
 
 static void testKeys() {
@@ -151,92 +155,96 @@ static void testKeys() {
     key(f.ui, Key::Tab);
     CHECK(ring(f.ui));
     key(f.ui, Key::Down);
-    CHECK(f.file == 1 && f.changes == 1 && picked(f.ui, "ui.cpp"));
+    CHECK(f.file() == 1 && f.changes == 1 && picked(f.ui, "ui.cpp"));
     key(f.ui, Key::End);
-    CHECK(f.file == 9 && picked(f.ui, "input.cpp") && !text(f.ui, "main.cpp"));
+    CHECK(f.file() == 9 && picked(f.ui, "input.cpp") && !text(f.ui, "main.cpp"));
     const TextCommand* last = text(f.ui, "input.cpp");
     CHECK(last && std::abs(last->y - 95) < 0.5f);
     key(f.ui, Key::Down);
-    CHECK(f.file == 9 && f.changes == 2);
+    CHECK(f.file() == 9 && f.changes == 2);
     key(f.ui, Key::Home);
-    CHECK(f.file == 0 && picked(f.ui, "main.cpp") && !text(f.ui, "input.cpp"));
+    CHECK(f.file() == 0 && picked(f.ui, "main.cpp") && !text(f.ui, "input.cpp"));
     key(f.ui, Key::Up);
-    CHECK(f.file == 0 && f.changes == 3);
+    CHECK(f.file() == 0 && f.changes == 3);
     key(f.ui, Key::PageDown);
-    CHECK(f.file == 3);
+    CHECK(f.file() == 3);
     key(f.ui, Key::PageDown);
-    CHECK(f.file == 6 && picked(f.ui, "draw.cpp"));
+    CHECK(f.file() == 6 && picked(f.ui, "draw.cpp"));
     key(f.ui, Key::PageUp);
-    CHECK(f.file == 3);
+    CHECK(f.file() == 3);
     key(f.ui, Key::Enter);
-    CHECK(f.opens == 1 && f.file == 3);
+    CHECK(f.opens == 1 && f.file() == 3);
 }
 
 static void testLetters() {
     Fixture f;
     key(f.ui, Key::Tab);
     key(f.ui, Key::C);
-    CHECK(f.file == 5);
+    CHECK(f.file() == 5);
     key(f.ui, Key::C);
-    CHECK(f.file == 5);
+    CHECK(f.file() == 5);
     key(f.ui, Key::I);
-    CHECK(f.file == 8);
+    CHECK(f.file() == 8);
     key(f.ui, Key::I);
-    CHECK(f.file == 9);
+    CHECK(f.file() == 9);
     key(f.ui, Key::I);
-    CHECK(f.file == 8);
+    CHECK(f.file() == 8);
     key(f.ui, Key::R);
-    CHECK(f.file == 3 && picked(f.ui, "README.md"));
+    CHECK(f.file() == 3 && picked(f.ui, "README.md"));
     key(f.ui, Key::Q);
-    CHECK(f.file == 3 && f.changes == 5);
+    CHECK(f.file() == 3 && f.changes == 5);
 }
 
 static void testCode() {
     Fixture f;
-    f.file = 7;
+    f.ui.change("files", 7);
     CHECK(UiAccess::needsRedraw(f.ui) && picked(f.ui, "font.cpp") && !text(f.ui, "main.cpp"));
-    f.file = -1;
+    f.ui.change("files", -1);
     UiAccess::paint(f.ui);
     bool accent = false;
     for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) accent = accent || r.color == kAccent;
     CHECK(!accent && text(f.ui, "font.cpp"));
     key(f.ui, Key::Tab);
     key(f.ui, Key::Down);
-    CHECK(f.file == 0 && picked(f.ui, "main.cpp"));
-    f.file = 20;
+    CHECK(f.file() == 0 && picked(f.ui, "main.cpp"));
+    f.ui.change("files", 20);
     UiAccess::paint(f.ui);
     accent = false;
     for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) accent = accent || (r.color == kAccent && r.height == 28);
     CHECK(!accent);
     key(f.ui, Key::Up);
-    CHECK(f.file == 9 && f.changes == 2);
+    CHECK(f.file() == 9 && f.changes == 2);
 }
 
 static void testLive() {
     Fixture f;
     f.files.push_back("new.txt");
+    f.setFiles();
     CHECK(UiAccess::needsRedraw(f.ui));
     key(f.ui, Key::Tab);
     key(f.ui, Key::End);
-    CHECK(f.file == 10 && picked(f.ui, "new.txt"));
+    CHECK(f.file() == 10 && picked(f.ui, "new.txt"));
     f.files[10] = "renamed.txt";
+    f.setFiles();
     CHECK(UiAccess::needsRedraw(f.ui) && picked(f.ui, "renamed.txt"));
     f.files.resize(2);
+    f.setFiles();
     UiAccess::paint(f.ui);
     CHECK(text(f.ui, "ui.cpp") && !text(f.ui, "renamed.txt"));
     f.files.clear();
+    f.setFiles();
     UiAccess::paint(f.ui);
     key(f.ui, Key::Down);
-    CHECK(f.file == 10 && !text(f.ui, "main.cpp"));
+    CHECK(f.file() == 10 && !text(f.ui, "main.cpp"));
     f.files = {"a", "b"};
+    f.setFiles();
     UiAccess::paint(f.ui);
     CHECK(text(f.ui, "a") && text(f.ui, "b"));
-    int pick = 1;
     Window window("braced", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    ui.add(list(pick, {"x", "y", "z"}));
+    ui.add(list({}, {"x", "y", "z"}, 1));
     UiAccess::paint(ui);
     CHECK(picked(ui, "y") && text(ui, "z"));
 }
@@ -248,7 +256,7 @@ static void testScroll() {
     CHECK(!first || first->y < 11);
     CHECK(text(f.ui, "box.cpp"));
     wheel(f.ui, 40, 40, -100);
-    CHECK(text(f.ui, "input.cpp") && std::abs(text(f.ui, "input.cpp")->y - 95) < 0.5f && f.file == 0);
+    CHECK(text(f.ui, "input.cpp") && std::abs(text(f.ui, "input.cpp")->y - 95) < 0.5f && f.file() == 0);
     wheel(f.ui, 40, 200, 100);
     CHECK(text(f.ui, "input.cpp"));
     wheel(f.ui, 40, 40, 100);
@@ -256,17 +264,17 @@ static void testScroll() {
     mouse(f.ui, EventType::MouseDown, 116, 20);
     mouse(f.ui, EventType::MouseMove, 116, 200);
     mouse(f.ui, EventType::MouseUp, 116, 200);
-    CHECK(text(f.ui, "input.cpp") && std::abs(text(f.ui, "input.cpp")->y - 95) < 0.5f && f.file == 0 && f.changes == 0);
+    CHECK(text(f.ui, "input.cpp") && std::abs(text(f.ui, "input.cpp")->y - 95) < 0.5f && f.file() == 0 && f.changes == 0);
 }
 
 static void testDisabled() {
     Fixture f;
-    f.on = false;
+    f.ui.setEnabled("files", false);
     UiAccess::paint(f.ui);
     key(f.ui, Key::Tab);
     CHECK(!ring(f.ui));
     click(f.ui, 40, 72);
-    CHECK(f.file == 0 && f.changes == 0);
+    CHECK(f.file() == 0 && f.changes == 0);
     const RectCommand* row = find(f.ui, 5, 5, 105.248f, 28);
     CHECK(row && row->color == (Color{216, 220, 227, 255}));
     const TextCommand* ui = text(f.ui, "ui.cpp");
@@ -301,14 +309,13 @@ static void testStyle() {
 }
 
 static void testRows() {
-    int pick = 0;
     Window window("rows", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
     ui.setFont(font, 16);
     std::vector<std::string> few{"one", "two"};
-    ui.add(column({}, list(pick, few), list(pick, few, 1)));
-    CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
+    ui.add(column({}, list({}, few, 0), list({nullptr, "one"}, few, 0)));
+    CHECK(ui.setStyle("window{padding:0} column{gap:0} .one{height:38px}"));
     UiAccess::paint(ui);
     bool tall = false;
     bool short_one = false;
