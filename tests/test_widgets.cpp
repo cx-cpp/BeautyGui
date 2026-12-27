@@ -25,6 +25,7 @@ struct FrameProbe {
     using Part = Window::FramePart;
     static Part at(Ui& ui, float x, float y) { return ui.framePart(x, y); }
     static SDL_Window* native(Window& window) { return static_cast<SDL_Window*>(window.nativeHandle()); }
+    static bool changed(Ui& ui) { return ui.changed(); }
 };
 }  // namespace cx::gui
 
@@ -1113,6 +1114,74 @@ static void testFloating() {
     CHECK(!none.isOpen());
 }
 
+static void testReplace() {
+    Window window{"replace", 600, 400};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    int changes = 0;
+    bool show_row = false;
+    auto box = textarea("").onChange([&] { ++changes; });
+    auto line = input("");
+    ui.add(column(
+        box,
+        row(
+            label("Replace row"),
+            button("Hidden button").id("hidden-button")
+        ).visible([&show_row] { return show_row; }).id("replace-row"),
+        line,
+        label("Last")
+    ));
+    box.setText("Cat cat CAT 고양이 cat");
+    CHECK(box.find("cat"));
+    box.replace("dog");
+    CHECK(box.text() == "dog cat CAT 고양이 cat" && !box.hasSelection() && changes == 1);
+    box.undo();
+    CHECK(box.text() == "Cat cat CAT 고양이 cat");
+    CHECK(box.replaceAll("cat", "개", {.matchCase = true}) == 2);
+    CHECK(box.text() == "Cat 개 CAT 고양이 개" && changes == 3);
+    box.undo();
+    CHECK(box.text() == "Cat cat CAT 고양이 cat" && changes == 4);
+    CHECK(box.replaceAll("CAT", "x") == 4 && box.text() == "x x x 고양이 x");
+    CHECK(box.replaceAll("고양이", "") == 1 && box.text() == "x x x  x");
+    int before = changes;
+    CHECK(box.replaceAll("none", "y") == 0 && box.replaceAll("", "y") == 0 && changes == before);
+    box.setText("aaaa");
+    CHECK(box.replaceAll("aa", "b") == 2 && box.text() == "bb");
+    box.setText("ab");
+    press(ui, Key::End);
+    box.replace("");
+    CHECK(box.text() == "ab");
+    line.setText("one");
+    line.selectAll();
+    line.replace("two\nlines");
+    CHECK(line.text().find('\n') == std::string::npos && line.text() != "one");
+    TextArea empty;
+    empty.replace("x");
+    CHECK(empty.replaceAll("a", "b") == 0);
+    const TextCommand* last = findText(ui, "Last");
+    float hidden_y = last ? last->y : 0;
+    CHECK(!findText(ui, "Replace row"));
+    show_row = true;
+    CHECK(FrameProbe::changed(ui));
+    const TextCommand* shown = findText(ui, "Replace row");
+    last = findText(ui, "Last");
+    CHECK(shown && last && last->y > hidden_y + 10);
+    clickText(ui, "Hidden button");
+    press(ui, Key::Tab);
+    show_row = false;
+    CHECK(!findText(ui, "Replace row") && !findText(ui, "Hidden button"));
+    std::vector<std::string> focus_order;
+    ui.on("hidden-button", [&] { focus_order.push_back("clicked"); });
+    clickText(ui, "Last");
+    for (int i = 0; i < 6; ++i) press(ui, Key::Tab);
+    press(ui, Key::Space);
+    CHECK(focus_order.empty());
+    auto row_widget = ui.find<Widget>("replace-row");
+    row_widget.visible([] { return true; });
+    CHECK(findText(ui, "Replace row"));
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -1140,6 +1209,7 @@ int main() {
     testOwnedDialog();
     testBlurSelection();
     testFloating();
+    testReplace();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

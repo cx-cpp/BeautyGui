@@ -84,6 +84,7 @@ public:
         if (*this) detail::setEnabledWhen(**this, std::function<bool()>(std::forward<F>(when)));
         return std::move(*this);
     }
+    NodePtr&& visible(std::function<bool()> when) &&;
     NodePtr&& onClick(std::function<void()> callback) &&;
     NodePtr&& onChange(std::function<void()> callback) &&;
     NodePtr&& onSubmit(std::function<void()> callback) &&;
@@ -139,6 +140,7 @@ public:
     operator NodePtr() const { return link_ ? std::move(link_->pending) : NodePtr{}; }
     explicit operator bool() const { return link_ && link_->node; }
     Widget enabled(std::function<bool()> when) const;
+    Widget visible(std::function<bool()> when) const;
     static const char* kind() { return nullptr; }
     static bool accepts(const detail::Node&) { return true; }
 
@@ -167,6 +169,10 @@ public:
     Self enabled(bool&& value) const { return apply([&](NodePtr& p) { std::move(p).enabled(std::move(value)); }); }
     Self enabled(std::function<bool()> when) const {
         Widget::enabled(std::move(when));
+        return Self(this->link_);
+    }
+    Self visible(std::function<bool()> when) const {
+        Widget::visible(std::move(when));
         return Self(this->link_);
     }
     Self onClick(std::function<void()> callback) const { return apply([&](NodePtr& p) { std::move(p).onClick(std::move(callback)); }); }
@@ -207,6 +213,8 @@ public:
     bool find(const std::string& text, FindOptions options = {}) const;
     bool modified() const;
     void setModified(bool modified) const;
+    void replace(const std::string& text) const;
+    int replaceAll(const std::string& find, const std::string& with, FindOptions options = {}) const;
     static const char* kind() { return "input"; }
     static bool accepts(const detail::Node& node);
 };
@@ -229,6 +237,8 @@ public:
     bool find(const std::string& text, FindOptions options = {}) const;
     bool modified() const;
     void setModified(bool modified) const;
+    void replace(const std::string& text) const;
+    int replaceAll(const std::string& find, const std::string& with, FindOptions options = {}) const;
     static const char* kind() { return "textarea"; }
     static bool accepts(const detail::Node& node);
 };
@@ -382,6 +392,8 @@ public:
     bool page_hooked = false;
     std::weak_ptr<Link> link;
     bool shown_enabled = true;
+    std::function<bool()> visible_when;
+    bool shown_visible = true;
     std::vector<NodePtr> children;
     std::vector<Node*> parts;
     const char* part_name = nullptr;
@@ -485,6 +497,9 @@ public:
     virtual unsigned editState() const;
     virtual bool findText(const std::string& text, const FindOptions& options);
     virtual void setModified(bool modified);
+    virtual void replaceText(const std::string& text);
+    virtual int replaceAllText(const std::string& find, const std::string& with, const FindOptions& options);
+    bool visibilityChanged() const;
     virtual void setShortcut(const std::string& keys);
     virtual std::string shortcutError() const;
     static void chain(std::function<void()>& slot, std::function<void()> callback);

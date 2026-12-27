@@ -283,17 +283,56 @@ protected:
         return used;
     }
 
+    bool matchesAt(std::size_t pos, const std::string& text, bool match_case) const {
+        auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        if ((static_cast<unsigned char>(value_[pos]) & 0xC0) == 0x80) return false;
+        for (std::size_t i = 0; i < text.size(); ++i)
+            if (match_case ? value_[pos + i] != text[i] : lower(value_[pos + i]) != lower(text[i])) return false;
+        return true;
+    }
+
+    void replaceText(const std::string& text) override {
+        refresh();
+        std::string clean_text = clean(text);
+        if (clean_text.empty() && low() == high()) return;
+        replace(clean_text, Edit::Other);
+        notify();
+    }
+
+    int replaceAllText(const std::string& find, const std::string& with, const FindOptions& options) override {
+        refresh();
+        std::size_t n = find.size();
+        if (n == 0 || n > value_.size()) return 0;
+        std::string replacement = clean(with);
+        std::string out;
+        int count = 0;
+        std::size_t pos = 0;
+        while (pos < value_.size()) {
+            if (pos + n <= value_.size() && matchesAt(pos, find, options.matchCase)) {
+                out += replacement;
+                pos += n;
+                ++count;
+            } else {
+                out += value_[pos++];
+            }
+        }
+        if (count == 0) return 0;
+        last_edit_ = Edit::None;
+        save(Edit::Other);
+        value_ = known_ = out;
+        ++edits_;
+        edited_ = true;
+        std::size_t at = snap(value_, std::min(view_.cursor, value_.size()));
+        select(at, at);
+        notify();
+        return count;
+    }
+
     bool findText(const std::string& text, const FindOptions& options) override {
         refresh();
         std::size_t n = text.size();
         if (n == 0 || n > value_.size()) return false;
-        auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-        auto matches = [&](std::size_t pos) {
-            if ((static_cast<unsigned char>(value_[pos]) & 0xC0) == 0x80) return false;
-            for (std::size_t i = 0; i < n; ++i)
-                if (options.matchCase ? value_[pos + i] != text[i] : lower(value_[pos + i]) != lower(text[i])) return false;
-            return true;
-        };
+        auto matches = [&](std::size_t pos) { return matchesAt(pos, text, options.matchCase); };
         std::size_t last = value_.size() - n;
         std::size_t found = std::string::npos;
         if (options.backward) {
