@@ -2698,9 +2698,16 @@ public:
     bool opensPopup() const override { return true; }
 
     void openPopup() override {
+        std::function<void()> run = on_open_;
+        if (run) run();
         for (const NodePtr& child : children)
             if (auto* list = dynamic_cast<ItemList*>(child.get())) list->rebuild();
         open = true;
+    }
+
+    bool addOnOpen(std::function<void()> f) override {
+        chain(on_open_, std::move(f));
+        return true;
     }
 
     bool openEntry(Node* target) override {
@@ -2820,6 +2827,7 @@ public:
     }
 
 private:
+    std::function<void()> on_open_;
     std::string title_;
     Part popup_;
     Rect panel_;
@@ -5101,6 +5109,8 @@ public:
     }
 
     Menu* menu() const { return menu_; }
+
+    bool addOnOpen(std::function<void()> f) override { return menu_->addOnOpen(std::move(f)); }
 
     void openAt(float x, float y) {
         anchor_x_ = std::round(x);
@@ -8009,6 +8019,7 @@ void Ui::bind(const std::string& id, On event, std::function<void()> function) {
     }
     Node* node = lookup(id);
     if (!node) return;
+    if (event == On::Open && node->user_open) *node->user_open = nullptr;
     std::shared_ptr<std::function<void()>>& slot = node->user_on[static_cast<int>(event)];
     if (slot) {
         *slot = std::move(function);
@@ -8029,7 +8040,7 @@ void Ui::bind(const std::string& id, On event, std::function<void()> function) {
     }
     if (event == On::Submit) ok = node->addOnSubmit(call);
     if (event == On::Close) ok = node->addOnClose(call);
-    if (event == On::Open) ok = false;
+    if (event == On::Open) ok = node->addOnOpen(call);
     if (ok) slot = fresh;
     if (!ok) problem("'" + id + "' (" + std::string(node->type()) + ") has no " + eventName(static_cast<int>(event)) + " event" + (event == On::Close || event == On::Open ? " without a number" : ""));
 }
@@ -8039,6 +8050,7 @@ void Ui::bindIndex(const std::string& id, On event, std::function<void(int)> fun
     if (!node) return;
     bool ok = false;
     if (event == On::Open && node->values.index) {
+        if (auto& plain = node->user_on[static_cast<int>(On::Open)]) *plain = nullptr;
         if (node->user_open) {
             *node->user_open = std::move(function);
             return;
