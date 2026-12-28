@@ -2530,7 +2530,11 @@ private:
 
 class ItemList : public Entry {
 public:
-    ItemList(std::vector<std::string>& list, std::function<void(const std::string&)> on_click) : list_(list), on_click_(std::move(on_click)) {}
+    explicit ItemList(std::vector<std::string> list) : list_(std::move(list)) {
+        values.items = &list_;
+        values.index = &picked_;
+        rebuild();
+    }
 
     const char* type() const override { return ""; }
 
@@ -2538,27 +2542,17 @@ public:
 
     void rebuild() {
         children.clear();
-        for (const std::string& text : list_) {
+        for (std::size_t i = 0; i < list_.size(); ++i) {
             std::string shown;
-            for (char c : text) shown += c == '&' ? std::string("&&") : std::string(1, c);
-            children.push_back(std::make_unique<Item>(nullptr, shown, std::string(), [run = on_click_, text] {
-                if (run) run(text);
+            for (char c : list_[i]) shown += c == '&' ? std::string("&&") : std::string(1, c);
+            children.push_back(std::make_unique<Item>(nullptr, shown, std::string(), [this, i] {
+                picked_ = static_cast<int>(i);
+                if (on_pick) on_pick(picked_);
             }));
         }
     }
 
-    bool addOnPick(std::function<void(const std::string&)> f) override {
-        if (!f) return true;
-        if (!on_click_) {
-            on_click_ = std::move(f);
-            return true;
-        }
-        on_click_ = [first = std::move(on_click_), next = std::move(f)](const std::string& text) {
-            first(text);
-            next(text);
-        };
-        return true;
-    }
+    std::function<void(int)> on_pick;
 
     void measure(const TextStyle& style) override {
         rect.width = 0;
@@ -2588,8 +2582,8 @@ public:
     }
 
 private:
-    std::vector<std::string>& list_;
-    std::function<void(const std::string&)> on_click_;
+    std::vector<std::string> list_;
+    int picked_ = -1;
 };
 
 class Separator : public Node {
@@ -5619,7 +5613,6 @@ bool Node::addOnOpen(std::function<void()>) { return false; }
 
 bool Node::addOnClose(std::function<void()>) { return false; }
 
-bool Node::addOnPick(std::function<void(const std::string&)>) { return false; }
 
 bool Node::addOnTabClose(std::function<void(int)>) { return false; }
 
@@ -5993,6 +5986,8 @@ NodePtr sidebar(Attrs attrs, std::vector<SidebarItem> items, int index) {
 }
 
 NodePtr item(Attrs attrs, Name label, Name source) { return done(std::make_unique<Item>(iconOrNone(source), label.str(), std::string(), nullptr), attrs); }
+
+NodePtr itemList(Attrs attrs, std::vector<std::string> items) { return done(std::make_unique<ItemList>(std::move(items)), attrs); }
 
 NodePtr checkItem(Attrs attrs, Name label, bool checked) {
     auto value = std::make_shared<bool>(checked);
@@ -8011,6 +8006,11 @@ void Ui::bindIndex(const std::string& id, On event, std::function<void(int)> fun
         int* index = node->values.index;
         ok = node->addOnOpen([function = std::move(function), index] { function(*index); });
     }
+    if (event == On::Click)
+        if (auto* list = dynamic_cast<ItemList*>(node)) {
+            list->on_pick = std::move(function);
+            ok = true;
+        }
     if (event == On::Close)
         if (TabList* list = tabList(node)) {
             list->close_request = std::move(function);
@@ -8091,6 +8091,13 @@ void Ui::change(const std::string& id, std::vector<std::string> items) {
         return;
     }
     *node->values.items = std::move(items);
+    if (auto* list = dynamic_cast<ItemList*>(node)) {
+        forgetInside([list](const Node* n) { return n && n != list && owns(*list, n); });
+        *list->values.index = -1;
+        list->rebuild();
+        bumpTree();
+        layout();
+    }
     if (auto* group = dynamic_cast<RadioGroup*>(node)) {
         forgetInside([group](const Node* n) { return n && n != group && owns(*group, n); });
         group->build();
