@@ -338,6 +338,43 @@ static void testItemList() {
     CHECK(extra == 11 && f.ui.getText("choices") == "two");
 }
 
+static void testMenuOpen() {
+    Fixture f;
+    f.ui.add(menuBar(
+        {nullptr, nullptr},
+        menu({"edit", nullptr}, "Edit", item({"cut", nullptr}, "Cut", nullptr), submenu({"more", nullptr}, "More", item({"deep", nullptr}, "Deep", nullptr)))
+    ));
+    f.ui.add(column({nullptr, nullptr}, label({"area", nullptr}, "Area")));
+    f.ui.add(contextMenu({"menu", nullptr}, "area", item({"copy", nullptr}, "Copy", nullptr)));
+    bool allow = false;
+    int opens = 0;
+    int cuts = 0;
+    int more = 0;
+    int context = 0;
+    f.ui.onOpen("edit", [&](Ui& ui) {
+        ++opens;
+        ui.setEnabled("cut", allow);
+    });
+    f.ui.onOpen("more", [&more](Ui&, int step) { more += step; }, 5);
+    f.ui.onOpen("menu", [&context](Ui&) { ++context; });
+    f.ui.onClick("cut", [&cuts](Ui&) { ++cuts; });
+    clickText(f.ui, "Edit");
+    CHECK(opens == 1);
+    clickText(f.ui, "Cut");
+    CHECK(cuts == 0 && findText(f.ui, "Cut"));
+    press(f.ui, Key::Escape);
+    allow = true;
+    clickText(f.ui, "Edit");
+    CHECK(opens == 2);
+    clickText(f.ui, "More");
+    CHECK(more == 5);
+    clickText(f.ui, "Cut");
+    CHECK(cuts == 1);
+    clickText(f.ui, "Area", 1, MouseButton::Right);
+    CHECK(context == 1 && findText(f.ui, "Copy"));
+    CHECK(f.ui.getError().empty());
+}
+
 static void testContextAndDialog() {
     Fixture f;
     f.ui.add(column({nullptr, nullptr}, label({"area", nullptr}, "Right click here")));
@@ -467,6 +504,7 @@ int main() {
     testTabsAndPages();
     testMenus();
     testItemList();
+    testMenuOpen();
     testContextAndDialog();
     testSidebarAndCollapse();
     testStateAndTooltip();

@@ -592,9 +592,12 @@ public:
     }
 
     template <class F, detail::HandlerValue... V>
-        requires(sizeof...(V) <= 1 && std::is_invocable_v<F&, Ui&, int, V...>)
+        requires(sizeof...(V) <= 1 && (std::is_invocable_v<F&, Ui&, int, V...> || std::is_invocable_v<F&, Ui&, V...>))
     void onOpen(const std::string& id, F function, V... value) {
-        bindIndex(id, On::Open, wrapWith<int>(std::move(function), value...));
+        if constexpr (std::is_invocable_v<F&, Ui&, int, V...>)
+            bindIndex(id, On::Open, wrapWith<int>(std::move(function), value...));
+        else
+            bind(id, On::Open, wrap(std::move(function), value...));
     }
 
     template <class F, detail::HandlerValue... V>
