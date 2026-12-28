@@ -651,6 +651,51 @@ static void testCtrlWheel() {
     CHECK(fired == 3 && textsWith(ui, "line 0").empty());
 }
 
+static void testZoom() {
+    Window window{"zoom", 500, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    CHECK(ui.setStyle(rows(3)));
+    std::vector<NodePtr> docs;
+    docs.push_back(textarea({"first", nullptr}, "", "alpha"));
+    docs.push_back(textarea({"second", nullptr}, "", "beta"));
+    ui.add(column({}, pages({"docs", nullptr}, std::move(docs), 0), input({"name", nullptr}, "", "plain")));
+    TextArea first = ui.findTextarea("first");
+    TextArea second = ui.findTextarea("second");
+    int fired = 0;
+    std::vector<int> pagesZoomed;
+    int plainPages = 0;
+    ui.onZoom("first", [&fired](Ui&) { ++fired; });
+    ui.onZoom("docs", [&pagesZoomed](Ui&, int page, int extra) { pagesZoomed.push_back(page * 10 + extra); }, 1);
+    CHECK(first.getZoom() == 100 && textsWith(ui, "alpha")[0]->size == 16);
+    first.setZoom(200);
+    CHECK(first.getZoom() == 200 && textsWith(ui, "alpha")[0]->size == 32 && textsWith(ui, "plain")[0]->size == 16);
+    CHECK(fired == 0 && pagesZoomed.empty());
+    first.setZoom(5);
+    CHECK(first.getZoom() == 10);
+    first.setZoom(900);
+    CHECK(first.getZoom() == 500);
+    first.setZoom(100);
+    auto t = textsWith(ui, "alpha");
+    CHECK(t.size() == 1 && t[0]->size == 16);
+    ctrlWheel(ui, t[0]->x + 4, t[0]->y + 4, 1);
+    CHECK(first.getZoom() == 110 && fired == 1 && (pagesZoomed == std::vector<int>{1}));
+    ui.change("docs", 1);
+    t = textsWith(ui, "beta");
+    CHECK(t.size() == 1);
+    ctrlWheel(ui, t[0]->x + 4, t[0]->y + 4, -1);
+    CHECK(second.getZoom() == 90 && fired == 1 && (pagesZoomed == std::vector<int>{1, 11}));
+    ui.onZoom("docs", [&plainPages](Ui&) { ++plainPages; });
+    ctrlWheel(ui, t[0]->x + 4, t[0]->y + 4, -1);
+    CHECK(second.getZoom() == 80 && plainPages == 1 && pagesZoomed.size() == 2);
+    ui.onZoom("name", [](Ui&) {});
+    CHECK(ui.getError().find("'name' (input) has no zoom event") != std::string::npos);
+    TextArea empty;
+    empty.setZoom(150);
+    CHECK(empty.getZoom() == 0);
+}
+
 static void testFonts() {
     std::vector<std::string> families = systemFonts();
     CHECK(!families.empty());
@@ -709,6 +754,7 @@ int main() {
     testWordWrap();
     testColumn();
     testCtrlWheel();
+    testZoom();
     testFonts();
     if (failed) {
         std::printf("%d FAILED\n", failed);
