@@ -2547,12 +2547,23 @@ public:
             for (char c : list_[i]) shown += c == '&' ? std::string("&&") : std::string(1, c);
             children.push_back(std::make_unique<Item>(nullptr, shown, std::string(), [this, i] {
                 picked_ = static_cast<int>(i);
+                picked_text = list_[i];
                 if (on_pick) on_pick(picked_);
             }));
         }
     }
 
+    void repick() {
+        picked_ = -1;
+        for (std::size_t i = 0; i < list_.size() && !picked_text.empty(); ++i)
+            if (list_[i] == picked_text) {
+                picked_ = static_cast<int>(i);
+                break;
+            }
+    }
+
     std::function<void(int)> on_pick;
+    std::string picked_text;
 
     void measure(const TextStyle& style) override {
         rect.width = 0;
@@ -7984,17 +7995,28 @@ void Ui::bind(const std::string& id, On event, std::function<void()> function) {
     }
     Node* node = lookup(id);
     if (!node) return;
+    std::shared_ptr<std::function<void()>>& slot = node->user_on[static_cast<int>(event)];
+    if (slot) {
+        *slot = std::move(function);
+        return;
+    }
+    auto fresh = std::make_shared<std::function<void()>>(std::move(function));
+    auto call = [fresh] {
+        std::function<void()> f = *fresh;
+        if (f) f();
+    };
     bool ok = false;
-    if (event == On::Click) ok = node->addOnClick(std::move(function));
+    if (event == On::Click) ok = node->addOnClick(call);
     if (event == On::Change) {
         if (isKind(node, "pages"))
-            ok = node->addOnPageChange([function = std::move(function)](int) { function(); });
+            ok = node->addOnPageChange([call](int) { call(); });
         else
-            ok = node->addOnChange(std::move(function));
+            ok = node->addOnChange(call);
     }
-    if (event == On::Submit) ok = node->addOnSubmit(std::move(function));
-    if (event == On::Close) ok = node->addOnClose(std::move(function));
+    if (event == On::Submit) ok = node->addOnSubmit(call);
+    if (event == On::Close) ok = node->addOnClose(call);
     if (event == On::Open) ok = false;
+    if (ok) slot = fresh;
     if (!ok) problem("'" + id + "' (" + std::string(node->type()) + ") has no " + eventName(static_cast<int>(event)) + " event" + (event == On::Close || event == On::Open ? " without a number" : ""));
 }
 
@@ -8003,8 +8025,17 @@ void Ui::bindIndex(const std::string& id, On event, std::function<void(int)> fun
     if (!node) return;
     bool ok = false;
     if (event == On::Open && node->values.index) {
+        if (node->user_open) {
+            *node->user_open = std::move(function);
+            return;
+        }
+        auto fresh = std::make_shared<std::function<void(int)>>(std::move(function));
         int* index = node->values.index;
-        ok = node->addOnOpen([function = std::move(function), index] { function(*index); });
+        ok = node->addOnOpen([fresh, index] {
+            std::function<void(int)> f = *fresh;
+            if (f) f(*index);
+        });
+        if (ok) node->user_open = fresh;
     }
     if (event == On::Click)
         if (auto* list = dynamic_cast<ItemList*>(node)) {
@@ -8093,7 +8124,7 @@ void Ui::change(const std::string& id, std::vector<std::string> items) {
     *node->values.items = std::move(items);
     if (auto* list = dynamic_cast<ItemList*>(node)) {
         forgetInside([list](const Node* n) { return n && n != list && owns(*list, n); });
-        *list->values.index = -1;
+        list->repick();
         list->rebuild();
         bumpTree();
         layout();
@@ -8169,6 +8200,7 @@ std::string Ui::getText(const std::string& id) {
     Node* node = lookup(id);
     if (!node) return {};
     if (node->values.text) return *node->values.text;
+    if (auto* list = dynamic_cast<ItemList*>(node)) return list->picked_text;
     if (node->values.items && node->values.index) {
         int i = *node->values.index;
         return i >= 0 && i < static_cast<int>(node->values.items->size()) ? (*node->values.items)[static_cast<std::size_t>(i)] : std::string();

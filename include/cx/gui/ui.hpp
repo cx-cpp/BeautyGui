@@ -168,6 +168,8 @@ public:
     bool fixed_enabled = true;
     std::function<bool()> enabled_when;
     std::function<void(const std::vector<std::string>&)> on_drop;
+    std::shared_ptr<std::function<void()>> user_on[5];
+    std::shared_ptr<std::function<void(int)>> user_open;
     Key mnemonic = Key::None;
     std::string id;
     Values values;
