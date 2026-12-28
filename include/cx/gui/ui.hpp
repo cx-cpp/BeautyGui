@@ -438,6 +438,8 @@ class TextArea {
 public:
     TextArea() = default;
     explicit operator bool() const;
+    std::string getText() const;
+    void setText(std::string text) const;
     void undo() const;
     void redo() const;
     void cut() const;

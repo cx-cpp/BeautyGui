@@ -466,6 +466,34 @@ static void testReplace() {
     CHECK(clicked.empty());
 }
 
+static void testGetSetText() {
+    Window window{"set-text", 400, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    int changes = 0;
+    ui.add(column({}, textarea({"box", nullptr}, "", "first")));
+    ui.onChange("box", [&changes](Ui&) { ++changes; });
+    TextArea box = ui.findTextarea("box");
+    CHECK(box.getText() == "first");
+    box.setText("second\nline");
+    CHECK(box.getText() == "second\nline" && ui.getText("box") == "second\nline" && changes == 1 && box.canUndo());
+    CHECK(findText(ui, "second") && !findText(ui, "first"));
+    box.undo();
+    CHECK(box.getText() == "first" && changes == 2);
+    box.redo();
+    CHECK(box.getText() == "second\nline");
+    box.setText("second\nline");
+    CHECK(changes == 3);
+    box.setText("");
+    CHECK(box.getText().empty() && changes == 4);
+    box.setText("again");
+    CHECK(box.getText() == "again" && changes == 5);
+    TextArea empty;
+    empty.setText("x");
+    CHECK(empty.getText().empty());
+}
+
 static void testGoToLine() {
     Window window{"goto", 400, 300};
     Renderer renderer{window};
@@ -676,6 +704,7 @@ int main() {
     testEditState();
     testFind();
     testReplace();
+    testGetSetText();
     testGoToLine();
     testWordWrap();
     testColumn();
