@@ -263,9 +263,11 @@ static void testMenus() {
     f.ui.add(column({nullptr, nullptr}, textarea({"editor", nullptr}, nullptr, "text")));
     f.ui.setShortcut("save", "Ctrl+S");
     int saves = 0;
+    int old = 0;
+    f.ui.onClick("save", [&old](Ui&) { ++old; });
     f.ui.onClick("save", [&saves](Ui&) { ++saves; });
     press(f.ui, Key::S, true);
-    CHECK(saves == 1);
+    CHECK(saves == 1 && old == 0);
     clickText(f.ui, "File");
     CHECK(findText(f.ui, "Ctrl+S"));
     clickText(f.ui, "Wrap");
