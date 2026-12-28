@@ -7751,6 +7751,15 @@ void TextArea::paste() const { editBox(node(), Key::V); }
 
 void TextArea::selectAll() const { editBox(node(), Key::A); }
 
+std::string TextArea::getText() const { return node() && node()->values.text ? *node()->values.text : std::string(); }
+
+void TextArea::setText(std::string text) const {
+    Node* box = node();
+    if (!box || !box->values.text || *box->values.text == text) return;
+    if (!box->values.text->empty()) selectAll();
+    box->replaceText(text);
+}
+
 std::string TextArea::getSelection() const { return node() ? node()->selection() : std::string(); }
 
 bool TextArea::canUndo() const { return editHas(node(), 2); }
