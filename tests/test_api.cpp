@@ -282,6 +282,52 @@ static void testMenus() {
     CHECK(picked == 1);
 }
 
+static void testItemList() {
+    Fixture f;
+    f.ui.add(menuBar(
+        {nullptr, nullptr},
+        menu(
+            {nullptr, nullptr},
+            "File",
+            submenu({nullptr, nullptr}, "Recent", itemList({"recent", nullptr}, {"a.txt", "b.txt"}), separator(), item({"clear-recent", nullptr}, "Clear list", nullptr))
+        )
+    ));
+    f.ui.add(column({nullptr, nullptr}, label({"body", nullptr}, "Body")));
+    f.ui.add(contextMenu({nullptr, nullptr}, "body", itemList({"choices", nullptr}, {"one", "two"})));
+    std::vector<int> picks;
+    f.ui.onClick("recent", [&picks](Ui& ui, int index) {
+        picks.push_back(index);
+        ui.change("recent", std::vector<std::string>{"new.txt"});
+    });
+    f.ui.onClick("clear-recent", [](Ui& ui) { ui.change("recent", std::vector<std::string>{}); });
+    int extra = -1;
+    f.ui.onClick("choices", [&extra](Ui&, int index, int base) { extra = base + index; }, 10);
+    CHECK(f.ui.getText("recent").empty());
+    clickText(f.ui, "File");
+    clickText(f.ui, "Recent");
+    CHECK(findText(f.ui, "a.txt") && findText(f.ui, "b.txt") && findText(f.ui, "Clear list"));
+    clickText(f.ui, "b.txt");
+    CHECK((picks == std::vector<int>{1}) && f.ui.getText("recent").empty() && f.ui.getIndex("recent") == -1);
+    clickText(f.ui, "File");
+    clickText(f.ui, "Recent");
+    CHECK(findText(f.ui, "new.txt") && !findText(f.ui, "a.txt") && findText(f.ui, "Clear list"));
+    clickText(f.ui, "Clear list");
+    clickText(f.ui, "File");
+    clickText(f.ui, "Recent");
+    CHECK(!findText(f.ui, "new.txt") && findText(f.ui, "Clear list"));
+    press(f.ui, Key::Escape);
+    press(f.ui, Key::Escape);
+    f.ui.change("recent", std::vector<std::string>{"x.txt", "y.txt"});
+    f.ui.onClick("recent", [&picks](Ui& ui, int index) { picks.push_back(index + static_cast<int>(ui.getText("recent").size())); });
+    clickText(f.ui, "File");
+    clickText(f.ui, "Recent");
+    clickText(f.ui, "x.txt");
+    CHECK(picks.back() == 5 && f.ui.getText("recent") == "x.txt");
+    clickText(f.ui, "Body", 1, MouseButton::Right);
+    clickText(f.ui, "two");
+    CHECK(extra == 11 && f.ui.getText("choices") == "two");
+}
+
 static void testContextAndDialog() {
     Fixture f;
     f.ui.add(column({nullptr, nullptr}, label({"area", nullptr}, "Right click here")));
@@ -410,6 +456,7 @@ int main() {
     testData();
     testTabsAndPages();
     testMenus();
+    testItemList();
     testContextAndDialog();
     testSidebarAndCollapse();
     testStateAndTooltip();

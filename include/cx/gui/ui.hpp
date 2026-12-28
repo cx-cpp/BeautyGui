@@ -274,7 +274,6 @@ public:
     virtual bool addOnSubmit(std::function<void()> callback);
     virtual bool addOnOpen(std::function<void()> callback);
     virtual bool addOnClose(std::function<void()> callback);
-    virtual bool addOnPick(std::function<void(const std::string&)> callback);
     virtual bool addOnTabClose(std::function<void(int)> callback);
     virtual bool addOnPageChange(std::function<void(int)> callback);
     virtual bool addOnZoom(std::function<void()> callback);
@@ -394,6 +393,7 @@ NodePtr tabBar(Attrs attrs, std::vector<std::string> tabs, int index);
 NodePtr sidebar(Attrs attrs, std::vector<SidebarItem> items, int index);
 
 NodePtr item(Attrs attrs, detail::Name label, detail::Name icon);
+NodePtr itemList(Attrs attrs, std::vector<std::string> items);
 NodePtr checkItem(Attrs attrs, detail::Name label, bool checked);
 
 template <class... Children>
@@ -566,9 +566,12 @@ public:
     void run();
 
     template <class F, detail::HandlerValue... V>
-        requires(sizeof...(V) <= 1 && std::is_invocable_v<F&, Ui&, V...>)
+        requires(sizeof...(V) <= 1 && (std::is_invocable_v<F&, Ui&, int, V...> || std::is_invocable_v<F&, Ui&, V...>))
     void onClick(const std::string& id, F function, V... value) {
-        bind(id, On::Click, wrap(std::move(function), value...));
+        if constexpr (std::is_invocable_v<F&, Ui&, int, V...>)
+            bindIndex(id, On::Click, wrapWith<int>(std::move(function), value...));
+        else
+            bind(id, On::Click, wrap(std::move(function), value...));
     }
 
     template <class F, detail::HandlerValue... V>
