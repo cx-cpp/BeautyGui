@@ -2,6 +2,7 @@
 #include <vector>
 
 #include "cx/gui/ui.hpp"
+#include "part.hpp"
 
 namespace cx::gui {
 
@@ -9,7 +10,7 @@ using namespace detail;
 
 class Box : public Node {
 public:
-    Box(const char* type, bool row) : type_(type), row_(row) {}
+    Box(const char* type, bool row) : type_(type), row_(row) { parts.push_back(&bar_.node()); }
 
     const char* type() const override { return type_; }
     bool stretches() const override { return true; }
@@ -19,8 +20,30 @@ public:
     void place(float x, float y) override;
     void paint(DrawList& list, const TextStyle& style) const override;
     Node* hit(float x, float y) override;
+    bool shrinks(bool vertical) const override;
+    bool clickable() const override;
+    void press(float x, float y, int clicks, bool shift) override;
+    void drag(float x, float y) override;
+    bool wheel(float x, float y, float amount) override;
+    bool reveal(const Node* target) override;
+    bool changed() const override;
+    void synced() override;
+    bool shows(float x, float y) const override;
 
 private:
+    bool scrolls() const { return layout.overflow_y != Overflow::Visible; }
+    bool hasBar() const { return (layout.overflow_y == Overflow::Auto && content_ > view() + 0.01f) || layout.overflow_y == Overflow::Scroll; }
+    Rect inner() const;
+    float view() const { return inner().height; }
+    float maxOffset() const { return std::max(0.f, content_ - view()); }
+    Rect trackRect() const;
+    bool moveTo(float offset);
+
+    float offset_ = 0;
+    float shown_offset_ = 0;
+    float content_ = 0;
+    float grab_ = 0;
+    ScrollBar bar_;
     enum class Fit { Natural, Words, Letters };
 
     struct Item {

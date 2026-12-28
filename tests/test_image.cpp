@@ -90,16 +90,16 @@ struct Page {
         root = node.get();
         ui.add(std::move(node));
         if (ui.setStyle("window{padding:0; background:black} column{gap:0} row{gap:0} " + css) != good) {
-            std::printf("FAILED style: %s\n", ui.styleError().c_str());
+            std::printf("FAILED style: %s\n", ui.getError().c_str());
             ++failed;
         }
-        ui.paint();
+        UiAccess::paint(ui);
     }
     Node* child(std::size_t i) const { return root->children[i].get(); }
 };
 
 static void testSizes() {
-    Page p(column(image(kWide), style("w", image(kWide)), style("h", image(kWide)), style("m", image(kWide)), style("p", image(kWide))),
+    Page p(column({}, image({}, kWide), image({nullptr, "w"}, kWide), image({nullptr, "h"}, kWide), image({nullptr, "m"}, kWide), image({nullptr, "p"}, kWide)),
            ".w{width:40px} .h{height:10px} .m{max-height:20px} .p{padding:5px; width:50px}");
     RECT(p.child(0), 0, 0, 80, 40);
     RECT(p.child(1), 0, 40, 40, 20);
@@ -110,7 +110,7 @@ static void testSizes() {
     PIXEL(p, 70, 10, 0, 0, 255);
     PIXEL(p, 2, 92, 0, 0, 0);
     PIXEL(p, 7, 97, 255, 0, 0);
-    Page big(column(style("box", column(image(kDir + "/big.png"))), row(image(kDir + "/big.png"))), ".box{width:100px}");
+    Page big(column({}, column({nullptr, "box"}, image({}, kDir + "/big.png")), row({}, image({}, kDir + "/big.png"))), ".box{width:100px}");
     RECT(big.child(0)->children[0], 0, 0, 100, 50);
     RECT(big.child(1)->children[0], 0, 50, 300, 150);
     PIXEL(big, 50, 25, 128, 128, 128);
@@ -119,88 +119,88 @@ static void testSizes() {
 
 static void testFit() {
     const std::string box = "image{width:40px; height:40px; ";
-    Page fill(column(image(kWide)), box + "}");
+    Page fill(column({}, image({}, kWide)), box + "}");
     PIXEL(fill, 5, 5, 255, 0, 0);
     PIXEL(fill, 35, 35, 0, 0, 255);
-    Page cover(column(image(kWide)), box + "object-fit:cover; object-position:left}");
+    Page cover(column({}, image({}, kWide)), box + "object-fit:cover; object-position:left}");
     PIXEL(cover, 1, 20, 255, 0, 0);
     PIXEL(cover, 38, 20, 255, 0, 0);
-    Page right(column(image(kWide)), box + "object-fit:cover; object-position:100% 0}");
+    Page right(column({}, image({}, kWide)), box + "object-fit:cover; object-position:100% 0}");
     PIXEL(right, 1, 20, 0, 0, 255);
     PIXEL(right, 41, 20, 0, 0, 0);
-    Page contain(column(image(kWide)), box + "object-fit:contain}");
+    Page contain(column({}, image({}, kWide)), box + "object-fit:contain}");
     PIXEL(contain, 20, 5, 0, 0, 0);
     PIXEL(contain, 5, 20, 255, 0, 0);
     PIXEL(contain, 20, 35, 0, 0, 0);
-    Page down(column(image(kWide)), "image{width:100px; height:100px; object-fit:scale-down}");
+    Page down(column({}, image({}, kWide)), "image{width:100px; height:100px; object-fit:scale-down}");
     PIXEL(down, 5, 50, 0, 0, 0);
     PIXEL(down, 15, 50, 255, 0, 0);
-    Page round(column(image(kWide)), "image{border-radius:20px; border:4px solid lime}");
+    Page round(column({}, image({}, kWide)), "image{border-radius:20px; border:4px solid lime}");
     PIXEL(round, 1, 1, 0, 0, 0);
     PIXEL(round, 40, 1, 0, 255, 0);
     PIXEL(round, 6, 6, 0, 255, 0);
     PIXEL(round, 20, 20, 255, 0, 0);
-    Page ring(column(image(kWide)), "window{background:white} image{width:100px; height:100px; object-fit:cover; object-position:left; border-radius:50%; border:4px solid #c80000}");
+    Page ring(column({}, image({}, kWide)), "window{background:white} image{width:100px; height:100px; object-fit:cover; object-position:left; border-radius:50%; border:4px solid #c80000}");
     for (int x = 8; x < 92; ++x)
         for (int y = 8; y < 92; ++y)
             if ((x - 49.5) * (x - 49.5) + (y - 49.5) * (y - 49.5) < 47 * 47) CHECK(ring.renderer.pixel(x, y).g < 60);
-    Page edge(column(row(image(kWide), image(kWide), image(kWide))), "row{width:100%} image{flex:1; height:41px; object-fit:cover; border-radius:6px}");
+    Page edge(column({}, row({}, image({}, kWide), image({}, kWide), image({}, kWide))), "row{width:100%} image{flex:1; height:41px; object-fit:cover; border-radius:6px}");
     for (int x = 0; x < 300; ++x) CHECK(edge.renderer.pixel(x, 20).r + edge.renderer.pixel(x, 20).b > 250);
     for (int x : {0, 100, 200}) CHECK(edge.renderer.pixel(x, 5).r > 200);
 }
 
 static void testAlpha() {
-    Page p(column(image(kClear)), "window{background:white}");
+    Page p(column({}, image({}, kClear)), "window{background:white}");
     PIXEL(p, 5, 5, 255, 127, 127);
     PIXEL(p, 15, 5, 255, 255, 255);
-    Page faded(column(image(kWide)), "window{background:white} image{opacity:0.5; border-radius:10px}");
+    Page faded(column({}, image({}, kWide)), "window{background:white} image{opacity:0.5; border-radius:10px}");
     PIXEL(faded, 20, 20, 255, 128, 128);
     PIXEL(faded, 0, 0, 255, 255, 255);
-    Page scaled(column(image(kClear)), "window{background:white} image{width:200px}");
+    Page scaled(column({}, image({}, kClear)), "window{background:white} image{width:200px}");
     for (int x = 0; x < 200; ++x) CHECK(scaled.renderer.pixel(x, 20).r >= 252);
 }
 
 static void testBackground() {
     const std::string box = "column{width:80px; height:80px; ";
-    Page tile(column(), box + "background:url(" + kTile + ")}");
+    Page tile(column({}), box + "background:url(" + kTile + ")}");
     for (int y = 0; y < 80; y += 7)
         for (int x = 0; x < 80; x += 7) PIXEL(tile, x, y, x / 4 % 2 ? 255 : 0, 255, 0);
     PIXEL(tile, 81, 5, 0, 0, 0);
-    Page once(column(), box + "background:url('" + kTile + "') no-repeat right bottom blue}");
+    Page once(column({}), box + "background:url('" + kTile + "') no-repeat right bottom blue}");
     PIXEL(once, 5, 5, 0, 0, 255);
     PIXEL(once, 73, 77, 0, 255, 0);
     PIXEL(once, 78, 77, 255, 255, 0);
-    Page cover(column(), box + "background:URL(\"" + kWide + "\") left/cover}");
+    Page cover(column({}), box + "background:URL(\"" + kWide + "\") left/cover}");
     PIXEL(cover, 75, 40, 255, 0, 0);
-    Page contain(column(), box + "background:gray; background-image:url(" + kWide + "); background-size:contain; background-repeat:repeat-x; background-position:center}");
+    Page contain(column({}), box + "background:gray; background-image:url(" + kWide + "); background-size:contain; background-repeat:repeat-x; background-position:center}");
     PIXEL(contain, 5, 5, 128, 128, 128);
     PIXEL(contain, 5, 40, 255, 0, 0);
     PIXEL(contain, 75, 40, 0, 0, 255);
-    Page sized(column(), box + "background:url(" + kWide + ") 10px 20px / 50% auto no-repeat}");
+    Page sized(column({}), box + "background:url(" + kWide + ") 10px 20px / 50% auto no-repeat}");
     PIXEL(sized, 9, 30, 0, 0, 0);
     PIXEL(sized, 11, 21, 255, 0, 0);
     PIXEL(sized, 48, 38, 0, 0, 255);
     PIXEL(sized, 48, 42, 0, 0, 0);
-    Page window(column(), "window{background:url(" + kWide + ") center/cover}");
+    Page window(column({}), "window{background:url(" + kWide + ") center/cover}");
     PIXEL(window, 5, 195, 255, 0, 0);
     PIXEL(window, 295, 5, 0, 0, 255);
-    Page reset(column(), box + "background:url(" + kWide + "); background:lime}");
+    Page reset(column({}), box + "background:url(" + kWide + "); background:lime}");
     PIXEL(reset, 5, 5, 0, 255, 0);
-    Page variable(column(), ":root{--back:url(" + kWide + ")} " + box + "background:var(--back) no-repeat}");
+    Page variable(column({}), ":root{--back:url(" + kWide + ")} " + box + "background:var(--back) no-repeat}");
     PIXEL(variable, 5, 5, 255, 0, 0);
-    Page korean(column(image(kKorean)), "window{background:url(\"" + kKorean + "\")}");
+    Page korean(column({}, image({}, kKorean)), "window{background:url(\"" + kKorean + "\")}");
     RECT(korean.child(0), 0, 0, 80, 40);
     PIXEL(korean, 100, 5, 255, 0, 0);
 }
 
 static void testErrors() {
-    Page p(column(image(kDir + "/none.png"), style("sized", image(""))), ".sized{width:30px; height:20px; background:lime}");
+    Page p(column({}, image({}, kDir + "/none.png"), image({nullptr, "sized"}, "")), ".sized{width:30px; height:20px; background:lime}");
     RECT(p.child(0), 0, 0, 0, 0);
     PIXEL(p, 5, 5, 0, 255, 0);
-    Page bad(column(image(kDir + "/broken.png")), "button{\ncolor:red;\nbackground:url(" + kDir + "/none.png)}", false);
-    CHECK(bad.ui.styleError() == "line 3: cannot open the image: " + kDir + "/none.png");
+    Page bad(column({}, image({}, kDir + "/broken.png")), "button{\ncolor:red;\nbackground:url(" + kDir + "/none.png)}", false);
+    CHECK(bad.ui.getError() == "line 3: cannot open the image: " + kDir + "/none.png");
     CHECK(!bad.ui.setStyle("button{background:url(" + kDir + "/broken.png)}"));
-    CHECK(bad.ui.styleError() == "line 1: not a PNG or JPG image: " + kDir + "/broken.png");
+    CHECK(bad.ui.getError() == "line 1: not a PNG or JPG image: " + kDir + "/broken.png");
     for (const char* value : {"url()", "url(", "url(\"\")", "url(X) url(X)", "url(X) left left", "url(X) top 5px 5px", "url(X) / cover", "url(X) left / ", "url(X) left / red", "url(X) red blue", "url(X) 1em"}) {
         std::string text = value;
         for (std::size_t at; (at = text.find('X')) != std::string::npos;) text.replace(at, 1, kWide);
@@ -214,24 +214,23 @@ static void testErrors() {
 }
 
 static void testChange() {
-    std::string path = kWide;
-    Page p(column(image(path)), "");
-    CHECK(!p.ui.needsRedraw());
-    path = kClear;
-    CHECK(p.ui.needsRedraw());
-    p.ui.paint();
+    Page p(column({}, image({"picture", nullptr}, kWide)), "");
+    CHECK(!UiAccess::needsRedraw(p.ui));
+    p.ui.change("picture", kClear);
+    CHECK(UiAccess::needsRedraw(p.ui));
+    UiAccess::paint(p.ui);
     RECT(p.child(0), 0, 0, 20, 10);
-    CHECK(!p.ui.needsRedraw());
-    path = kDir + "/none.png";
-    p.ui.paint();
-    CHECK(p.child(0)->rect.width == 0 && !p.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(p.ui));
+    p.ui.change("picture", kDir + "/none.png");
+    UiAccess::paint(p.ui);
+    CHECK(p.child(0)->rect.width == 0 && !UiAccess::needsRedraw(p.ui));
 }
 
 static void testStyleFolder() {
     std::ofstream(kDir + "/look.css") << "window{padding:0; background:url(Wide.png)}";
-    Page p(column(), "");
+    Page p(column({}), "");
     CHECK(p.ui.loadStyle(kDir + "/look.css"));
-    p.ui.paint();
+    UiAccess::paint(p.ui);
     PIXEL(p, 5, 5, 255, 0, 0);
     CHECK(!p.ui.setStyle("window{background:url(Wide.png)}"));
 }

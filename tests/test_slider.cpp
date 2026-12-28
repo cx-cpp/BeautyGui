@@ -27,7 +27,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void key(Ui& ui, Key k, bool shift = false) {
@@ -35,11 +35,11 @@ static void key(Ui& ui, Key k, bool shift = false) {
     e.type = EventType::KeyDown;
     e.key = k;
     e.shift = shift;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static const RectCommand* box(const Ui& ui, float x, float y, float width, float height) {
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (near(r.x, x) && near(r.y, y) && near(r.width, width) && near(r.height, height)) return &r;
     return nullptr;
 }
@@ -52,20 +52,19 @@ struct Fixture {
     Window window{"slider", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    float volume = 50;
-    int whole = 3;
-    double length = 200;
-    double at = 50;
-    bool on = true;
     int changes = 0;
 
     Fixture() {
-        ui.add(slider(volume, 0, 100, [this] { ++changes; }));
-        ui.add(enabled(on, slider(whole, 0, 10)));
-        ui.add(progress(at, 0, length));
+        ui.add(slider({"volume", nullptr}, 0.0, 100.0, 50.0));
+        ui.add(slider({"whole", nullptr}, 0, 10, 3));
+        ui.add(progress({"at", nullptr}, 0, 200));
+        ui.onChange("volume", [this](Ui&) { ++changes; });
+        ui.change("at", 50);
         CHECK(ui.setStyle(kSheet));
-        ui.paint();
+        UiAccess::paint(ui);
     }
+    double volume() { return ui.getNumber("volume"); }
+    double whole() { return ui.getNumber("whole"); }
 };
 
 static void testMouse() {
@@ -78,54 +77,54 @@ static void testMouse() {
     CHECK(handle && handle->color == (Color{0, 255, 0, 255}));
 
     mouse(f.ui, EventType::MouseDown, 27 + 80, 17);
-    CHECK(near(f.volume, 80));
+    CHECK(near(f.volume(), 80));
     CHECK(f.changes == 1);
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     mouse(f.ui, EventType::MouseMove, 27 + 30, 200);
-    CHECK(near(f.volume, 30));
+    CHECK(near(f.volume(), 30));
     mouse(f.ui, EventType::MouseMove, -500, 17);
-    CHECK(f.volume == 0);
+    CHECK(f.volume() == 0);
     mouse(f.ui, EventType::MouseMove, 900, 17);
-    CHECK(f.volume == 100);
+    CHECK(f.volume() == 100);
     CHECK(f.changes == 4);
     mouse(f.ui, EventType::MouseMove, 950, 17);
     CHECK(f.changes == 4);
     mouse(f.ui, EventType::MouseUp, 950, 17);
     mouse(f.ui, EventType::MouseMove, 27, 17);
-    CHECK(f.volume == 100);
+    CHECK(f.volume() == 100);
     mouse(f.ui, EventType::MouseDown, 60, 36);
     mouse(f.ui, EventType::MouseUp, 60, 36);
-    CHECK(f.volume == 100);
+    CHECK(f.volume() == 100);
 
     mouse(f.ui, EventType::MouseDown, 27 + 46, 49);
-    CHECK(f.whole == 5);
+    CHECK(f.whole() == 5);
     mouse(f.ui, EventType::MouseUp, 27 + 46, 49);
-    f.on = false;
-    f.ui.paint();
+    f.ui.setEnabled("whole", false);
+    UiAccess::paint(f.ui);
     mouse(f.ui, EventType::MouseDown, 27, 49);
     mouse(f.ui, EventType::MouseUp, 27, 49);
-    CHECK(f.whole == 5);
+    CHECK(f.whole() == 5);
 }
 
 static void testKeys() {
     Fixture f;
     key(f.ui, Key::Tab);
     key(f.ui, Key::Right);
-    CHECK(near(f.volume, 55));
+    CHECK(near(f.volume(), 55));
     key(f.ui, Key::Left);
     key(f.ui, Key::Down);
-    CHECK(near(f.volume, 45));
+    CHECK(near(f.volume(), 45));
     key(f.ui, Key::End);
     key(f.ui, Key::Up);
-    CHECK(f.volume == 100);
+    CHECK(f.volume() == 100);
     key(f.ui, Key::Home);
-    CHECK(f.volume == 0);
+    CHECK(f.volume() == 0);
     key(f.ui, Key::Tab);
     key(f.ui, Key::Right);
-    CHECK(f.whole == 4);
+    CHECK(f.whole() == 4);
     key(f.ui, Key::Tab, true);
     key(f.ui, Key::Right);
-    CHECK(near(f.volume, 5));
+    CHECK(near(f.volume(), 5));
     SDL_Window** windows = SDL_GetWindows(nullptr);
     CHECK(windows && !SDL_TextInputActive(windows[0]));
     SDL_free(windows);
@@ -133,27 +132,20 @@ static void testKeys() {
 
 static void testValues() {
     Fixture f;
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     const RectCommand* fill = box(f.ui, 20, 72, 50, 10);
     CHECK(fill && fill->color == (Color{0, 0, 255, 255}));
-    f.at = 100;
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    f.ui.change("at", 100);
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     CHECK(box(f.ui, 20, 72, 100, 10));
-    f.length = 400;
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
-    CHECK(box(f.ui, 20, 72, 50, 10));
-    f.at = 1000;
-    f.ui.paint();
-    f.at = 2000;
-    CHECK(!f.ui.needsRedraw());
-    f.length = 0;
-    f.at = std::numeric_limits<double>::quiet_NaN();
-    f.ui.paint();
-    CHECK(!f.ui.needsRedraw());
-    f.volume = -5;
-    f.ui.paint();
+    f.ui.change("at", 1000);
+    UiAccess::paint(f.ui);
+    CHECK(box(f.ui, 20, 72, 200, 10) && f.ui.getNumber("at") == 200);
+    f.ui.change("at", 2000);
+    CHECK(!UiAccess::needsRedraw(f.ui));
+    f.ui.change("volume", -5.0);
+    UiAccess::paint(f.ui);
     CHECK(box(f.ui, 20, 16, 14, 14));
 }
 
@@ -161,16 +153,16 @@ static void testFlex() {
     Window window("flex", 300, 100);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    int value = 0;
-    ui.add(row(slider(value, -10, 10), progress(value, -10, 10)));
+    ui.add(row({}, slider({"value", nullptr}, -10, 10, 0), progress({"bar", nullptr}, -10, 10)));
+    ui.change("bar", 0);
     CHECK(ui.setStyle("window { padding: 0; align-items: stretch; } row { gap: 0; } slider, progress { flex: 1; height: 8px; border-radius: 0; background: #010203; }"));
-    ui.paint();
+    UiAccess::paint(ui);
     const RectCommand* first = box(ui, 0, 0, 150, 8);
     CHECK(first && !first->shape.rounded());
     CHECK(box(ui, 150, 0, 150, 8));
     CHECK(box(ui, 150, 0, 75, 8));
     mouse(ui, EventType::MouseDown, 0, 4);
-    CHECK(value == -10);
+    CHECK(ui.getNumber("value") == -10);
 }
 
 static void testEvery() {
@@ -180,14 +172,14 @@ static void testEvery() {
     int fast = 0;
     int slow = 0;
     int added = 0;
-    ui.add(progress(fast, 0, 10));
-    ui.every(20, [&] {
+    ui.add(progress({"fast", nullptr}, 0, 10));
+    ui.every(20, [&](Ui& self) {
         if (++fast == 1)
-            for (int i = 0; i < 20; ++i) ui.every(10, [&] { ++added; });
-        if (fast == 10) ui.close();
+            for (int i = 0; i < 20; ++i) self.every(10, [&added](Ui&) { ++added; });
+        self.change("fast", fast);
+        if (fast == 10) self.close();
     });
-    ui.every(100000, [&] { ++slow; });
-    ui.every(10, nullptr);
+    ui.every(100000, [&slow](Ui&) { ++slow; });
     auto start = std::chrono::steady_clock::now();
     ui.run();
     double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

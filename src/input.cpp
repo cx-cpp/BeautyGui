@@ -575,7 +575,10 @@ protected:
     int font_version_ = 0;
     int shown_font_version_ = 0;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
     bool enter_waits_ = false;
     bool edited_ = false;
     std::size_t edits_ = 0;
@@ -710,7 +713,10 @@ private:
     float xOf(std::size_t pos) const { return rect.x + padding().left - scroll_ + textWidth(style_, value_.substr(0, pos)); }
 
     std::function<void()> on_enter_;
-    void addOnSubmit(std::function<void()> f) override { chain(on_enter_, std::move(f)); }
+    bool addOnSubmit(std::function<void()> f) override {
+        chain(on_enter_, std::move(f));
+        return true;
+    }
     float scroll_ = 0;
 };
 
@@ -860,6 +866,7 @@ public:
             if (amount == 0 || next == zoom_) return true;
             zoom_ = next;
             if (on_zoom_) on_zoom_();
+            if (on_change_) on_change_();
             return true;
         }
         if (wheel_sideways && !wraps()) {
@@ -1334,8 +1341,11 @@ private:
     double step_;
     bool integral_;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
-    void addOnSubmit(std::function<void()>) override {}
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
+    bool addOnSubmit(std::function<void()>) override { return false; }
     double last_ = 0;
     SpinButton up_;
     SpinButton down_;
@@ -1349,53 +1359,35 @@ Node* SpinButton::focusTarget() { return &owner_; }
 
 }  // namespace
 
-NodePtr detail::makeSpin(std::function<double()> get, std::function<void(double)> set, std::function<double()> min, std::function<double()> max, double step, bool integral, std::function<void()> on_change) {
-    std::function<double()> read = get;
-    std::function<void(double)> write = set;
-    NodePtr node = std::make_unique<SpinBox>(std::move(get), std::move(set), std::move(min), std::move(max), step, integral, std::move(on_change));
-    node->values.get_number = std::move(read);
-    node->values.set_number = std::move(write);
-    return node;
-}
-
-NodePtr input(std::string hint, std::string& value, std::function<void()> on_enter) {
-    NodePtr node = std::make_unique<InputBox>(std::move(hint), value, std::move(on_enter));
-    node->values.text = &value;
-    return node;
-}
-
-NodePtr textarea(std::string hint, std::string& value, int lines, std::function<void()> on_change) {
-    NodePtr node = std::make_unique<TextAreaBox>(std::move(hint), value, lines, std::move(on_change));
-    node->values.text = &value;
-    return node;
-}
-
-namespace {
-
-template <class T, class Make>
-NodePtr owning(T start, Make make) {
-    auto value = std::make_shared<T>(std::move(start));
-    NodePtr node = make(*value);
-    node->own = value;
-    return node;
-}
-
-}  // namespace
-
-Input input(std::string hint) {
-    return Input(linkNew(owning(std::string(), [&](std::string& v) { return input(std::move(hint), v); })));
-}
-
-TextArea textarea(std::string hint, int lines) {
-    return TextArea(linkNew(owning(std::string(), [&](std::string& v) { return textarea(std::move(hint), v, lines); })));
-}
-
-Spin detail::ownedSpin(double min, double max, double value, double step, bool integral, std::function<void()> on_change) {
-    auto number = std::make_shared<double>(value);
+NodePtr detail::makeSpin(const Attrs& attrs, double min, double max, double value, bool integral) {
+    auto number = std::make_shared<double>(integral ? std::round(value) : value);
     double* at = number.get();
-    NodePtr node = makeSpin([at] { return *at; }, [at, integral](double next) { *at = integral ? std::round(next) : next; }, [min] { return min; }, [max] { return max; }, step, integral, std::move(on_change));
+    auto get = [at] { return *at; };
+    auto set = [at, integral](double next) { *at = integral ? std::round(next) : next; };
+    NodePtr node = std::make_unique<SpinBox>(get, set, [min] { return min; }, [max] { return max; }, integral ? 1 : 0.1, integral, nullptr);
+    node->values.get_number = get;
+    node->values.set_number = set;
     node->own = number;
-    return Spin(linkNew(std::move(node)));
+    applyAttrs(*node, attrs);
+    return node;
+}
+
+NodePtr input(Attrs attrs, detail::Name hint, std::string text) {
+    auto value = std::make_shared<std::string>(std::move(text));
+    NodePtr node = std::make_unique<InputBox>(hint.str(), *value, nullptr);
+    node->values.text = value.get();
+    node->own = value;
+    applyAttrs(*node, attrs);
+    return node;
+}
+
+NodePtr textarea(Attrs attrs, detail::Name hint, std::string text) {
+    auto value = std::make_shared<std::string>(std::move(text));
+    NodePtr node = std::make_unique<TextAreaBox>(hint.str(), *value, 4, nullptr);
+    node->values.text = value.get();
+    node->own = value;
+    applyAttrs(*node, attrs);
+    return node;
 }
 
 }  // namespace cx::gui

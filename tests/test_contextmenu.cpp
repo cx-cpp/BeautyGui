@@ -22,7 +22,7 @@ static void mouse(Ui& ui, EventType type, float x, float y, MouseButton button =
     e.x = x;
     e.y = y;
     e.button = button;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -40,12 +40,12 @@ static void key(Ui& ui, Key k, bool shift = false) {
     e.type = EventType::KeyDown;
     e.key = k;
     e.shift = shift;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static std::optional<TextCommand> text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return t;
     return std::nullopt;
 }
@@ -67,15 +67,23 @@ struct Fixture {
     int gone = 0;
     int area = 0;
     int other = 0;
-    bool never = false;
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column(contextmenu(button("Target", nullptr), item("Copy", "Ctrl+C", [this] { ++copies; }), separator(), menu("More", item("Deep", [this] { ++deep; })), enabled(never, item("Gone", [this] { ++gone; }))),
-                      button("Other", [this] { ++other; }), contextmenu(label("Area"), item("Here", [this] { ++area; })),
-                      enabled(never, contextmenu(button("Off", nullptr), item("Hidden", nullptr)))));
+        ui.add(column({}, button({"target", nullptr, nullptr}, "Target", nullptr),
+                      contextMenu({}, "target", item({"copy", nullptr}, "Copy", nullptr), separator(), submenu({}, "More", item({"deep", nullptr}, "Deep", nullptr)), item({"gone", nullptr}, "Gone", nullptr)),
+                      button({"other", nullptr, nullptr}, "Other", nullptr), label({"area", nullptr}, "Area"), contextMenu({}, "area", item({"here", nullptr}, "Here", nullptr)),
+                      button({"off", nullptr, nullptr}, "Off", nullptr), contextMenu({}, "off", item({}, "Hidden", nullptr))));
+        ui.setShortcut("copy", "Ctrl+C");
+        ui.setEnabled("gone", false);
+        ui.setEnabled("off", false);
+        ui.onClick("copy", [this](Ui&) { ++copies; });
+        ui.onClick("deep", [this](Ui&) { ++deep; });
+        ui.onClick("gone", [this](Ui&) { ++gone; });
+        ui.onClick("here", [this](Ui&) { ++area; });
+        ui.onClick("other", [this](Ui&) { ++other; });
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-        ui.paint();
+        UiAccess::paint(ui);
     }
 };
 
@@ -132,9 +140,11 @@ static void testEdges() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.add(contextmenu(column(label("Board")), item("Copy", "Ctrl+C", nullptr), item("Paste", nullptr), item("Gone", nullptr)));
+    ui.add(column({"board", nullptr}, label({}, "Board")));
+    ui.add(contextMenu({}, "board", item({"copy", nullptr}, "Copy", nullptr), item({}, "Paste", nullptr), item({}, "Gone", nullptr)));
+    ui.setShortcut("copy", "Ctrl+C");
     CHECK(ui.setStyle("window{padding:0} column{width:400px;height:300px}"));
-    ui.paint();
+    UiAccess::paint(ui);
     rightClick(ui, 20, 10);
     auto copy = text(ui, "Copy");
     CHECK(copy && copy->y > 10);
@@ -171,12 +181,12 @@ static void testKeys() {
 static void testStyle() {
     Fixture f;
     CHECK(f.ui.setStyle("window{padding:0} column{gap:0} column > button:first-child { color: #00ff00; } contextmenu item { color: #ff0000; } contextmenu menu::popup { background: #0000ff; }"));
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(text(f.ui, "Target") && text(f.ui, "Target")->color == (Color{0, 255, 0, 255}));
     rightClick(f.ui, 20, 10);
     CHECK(text(f.ui, "Copy") && text(f.ui, "Copy")->color == (Color{255, 0, 0, 255}));
     bool blue = false;
-    for (const RectCommand& r : f.ui.drawList().rects()) blue = blue || (!r.is_shadow && r.color == (Color{0, 0, 255, 255}) && r.x >= 20);
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) blue = blue || (!r.is_shadow && r.color == (Color{0, 0, 255, 255}) && r.x >= 20);
     CHECK(blue);
 }
 

@@ -35,7 +35,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -64,7 +64,7 @@ static bool bordered() {
 }
 
 static const RectCommand* box(const Ui& ui, float x, float y, float width, float height) {
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (near(r.x, x) && near(r.y, y) && near(r.width, width) && near(r.height, height)) return &r;
     return nullptr;
 }
@@ -73,31 +73,26 @@ static void testDefault() {
     Window window("Plain", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    ui.add(button("a", nullptr));
-    ui.paint();
+    ui.add(button({}, "a", nullptr));
+    UiAccess::paint(ui);
     CHECK(bordered());
     CHECK(FrameProbe::at(ui, 1, 1) == Part::Content);
     CHECK(window.title() == "Plain");
 
-    ui.setTitleBar(titleBar());
-    ui.paint();
+    ui.add(titleBar({}));
+    UiAccess::paint(ui);
     CHECK(!realWindows() || !bordered());
     CHECK(box(ui, 0, 0, 400, 35));
     CHECK(FrameProbe::at(ui, 100, 17) == Part::Title);
     CHECK(FrameProbe::at(ui, 380, 17) == Part::Content);
     CHECK(FrameProbe::at(ui, 100, 60) == Part::Content);
-
-    ui.setTitleBar(nullptr);
-    ui.paint();
-    CHECK(bordered());
-    CHECK(!box(ui, 0, 0, 400, 34));
 }
 
 static void testEdges() {
     Window window("Edges", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    ui.setTitleBar(titleBar());
+    ui.add(titleBar({}));
     CHECK(FrameProbe::at(ui, 1, 1) == Part::TopLeft);
     CHECK(FrameProbe::at(ui, 200, 1) == Part::Top);
     CHECK(FrameProbe::at(ui, 399, 1) == Part::TopRight);
@@ -110,7 +105,7 @@ static void testEdges() {
     Window fixed("Fixed", 400, 300, {.resizable = false});
     Renderer other(fixed);
     Ui still(fixed, other);
-    still.setTitleBar(titleBar());
+    still.add(titleBar({}));
     CHECK(FrameProbe::at(still, 1, 150) == Part::Content);
     CHECK(FrameProbe::at(still, 200, 1) == Part::Title);
     CHECK(FrameProbe::at(still, 400 - 46 - 10, 17) == Part::Content);
@@ -122,12 +117,12 @@ static void testButtons() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     int clicks = 0;
-    std::string search;
-    ui.setTitleBar(titleBar(button("mine", [&] { ++clicks; }), input("Search", search)));
-    ui.add(button("page", nullptr));
+    ui.add(titleBar({}, button({"mine", nullptr, nullptr}, "mine", nullptr), input({"search", nullptr}, "Search", "")));
+    ui.onClick("mine", [&clicks](Ui&) { ++clicks; });
+    ui.add(button({}, "page", nullptr));
     CHECK(ui.setStyle("titlebar { padding: 0; gap: 10px; background: #102030; height: 50px; } titlebar > button { width: 60px; height: 20px; } titlebar input { width: 80px; height: 20px; }"
                       "titlebutton { width: 40px; } titlebutton:hover { background: #00ff00; } titlebutton.close:hover { background: #ff0000; }"));
-    ui.paint();
+    UiAccess::paint(ui);
     const RectCommand* bar = box(ui, 0, 0, 400, 50);
     CHECK(bar && bar->color == (Color{0x10, 0x20, 0x30, 255}));
     CHECK(FrameProbe::at(ui, 30, 25) == Part::Content);
@@ -142,25 +137,25 @@ static void testButtons() {
     Event e;
     e.type = EventType::Text;
     e.text = "abc";
-    ui.handle(e);
-    CHECK(search == "abc");
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    UiAccess::handle(ui, e);
+    CHECK(ui.getText("search") == "abc");
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
 
     mouse(ui, EventType::MouseMove, 300, 25);
-    CHECK(ui.needsRedraw());
-    ui.paint();
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
     const RectCommand* hover = box(ui, 280, 0, 40, 49);
     CHECK(hover && hover->color == (Color{0, 255, 0, 255}));
     mouse(ui, EventType::MouseMove, 380, 25);
-    ui.paint();
+    UiAccess::paint(ui);
     hover = box(ui, 360, 0, 40, 49);
     CHECK(hover && hover->color == (Color{255, 0, 0, 255}));
 
     CHECK(!window.maximized());
     click(ui, 340, 25);
     settle();
-    ui.paint();
+    UiAccess::paint(ui);
     if (realWindows()) {
         CHECK(window.maximized());
         CHECK(FrameProbe::at(ui, 1, 150) == Part::Content);
@@ -168,20 +163,20 @@ static void testButtons() {
         settle();
     }
     CHECK(!window.maximized());
-    ui.paint();
+    UiAccess::paint(ui);
 
-    CHECK(!ui.closed());
+    CHECK(!UiAccess::closed(ui));
     Size size = window.size();
     click(ui, static_cast<float>(size.width) - 20, 25);
-    CHECK(ui.closed());
+    CHECK(UiAccess::closed(ui));
 }
 
 static void testCloseIcon() {
     Window window("Icon", 400, 300);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    ui.setTitleBar(titleBar());
-    ui.paint();
+    ui.add(titleBar({}));
+    UiAccess::paint(ui);
     Color middle = renderer.pixel(380, 17);
     Color side = renderer.pixel(380, 13);
     CHECK(middle.r < 100);
@@ -214,12 +209,12 @@ static void testFrameLook() {
     Ui ui(window, renderer);
     auto check = [&](const char* css, Corners corners, bool shadow) {
         CHECK(ui.setStyle(css));
-        ui.paint();
+        UiAccess::paint(ui);
         CHECK(FrameProbe::looks(ui, corners, shadow));
     };
     check("", Corners::System, false);
     check("window { border-radius: 0; }", Corners::Square, false);
-    ui.setTitleBar(titleBar());
+    ui.add(titleBar({}));
     check("", Corners::Round, true);
     check("window { border-radius: 0; }", Corners::Square, true);
     check("window { border-radius: 4px; }", Corners::Small, true);
@@ -227,8 +222,6 @@ static void testFrameLook() {
     check("window { box-shadow: none; }", Corners::Round, false);
     check("window { box-shadow: none; box-shadow: 0 4px 12px black; }", Corners::Round, true);
     check("window { --r: 0; border-radius: var(--r); box-shadow: none; }", Corners::Square, false);
-    ui.setTitleBar(nullptr);
-    check("", Corners::System, false);
 }
 
 static void testMenu() {
@@ -236,28 +229,28 @@ static void testMenu() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     int runs = 0;
-    ui.setMenuBar(menuBar(menu("File", item("Run", [&] { ++runs; }))));
-    ui.setTitleBar(titleBar(label("Title")));
-    ui.add(button("page", nullptr));
-    ui.paint();
+    ui.add(menuBar({}, menu({}, "File", item({"run", nullptr}, "Run", nullptr))));
+    ui.onClick("run", [&runs](Ui&) { ++runs; });
+    ui.add(titleBar({}, label({}, "Title")));
+    ui.add(button({}, "page", nullptr));
+    UiAccess::paint(ui);
     click(ui, 20, 34 + 14);
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(FrameProbe::at(ui, 200, 17) == Part::Content);
     click(ui, 200, 17);
     CHECK(FrameProbe::at(ui, 200, 17) == Part::Title);
     click(ui, 20, 34 + 14);
-    ui.paint();
+    UiAccess::paint(ui);
     click(ui, 30, 34 + 28 + 18);
     CHECK(runs == 1);
 
-    std::string text = "one";
-    ui.setTitleBar(label("Text: ", text));
-    ui.paint();
-    CHECK(!ui.needsRedraw());
-    text = "two";
-    CHECK(ui.needsRedraw());
+    ui.add(label({"text", nullptr}, "Text: one"));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
+    ui.change("text", "Text: two");
+    CHECK(UiAccess::needsRedraw(ui));
     CHECK(ui.setStyle("titlebar { display: none; }"));
-    ui.paint();
+    UiAccess::paint(ui);
     CHECK(!box(ui, 0, 0, 400, 34));
 }
 

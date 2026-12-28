@@ -23,7 +23,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -37,19 +37,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -57,8 +57,8 @@ static bool shows(Ui& ui, const std::string& s) {
 static Font font;
 
 static std::optional<TextCommand> text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return t;
     return std::nullopt;
 }
@@ -69,27 +69,26 @@ static void testToast() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     double now = 0;
-    ui.setClock([&] { return now; });
+    UiAccess::setClock(ui, [&] { return now; });
     int presses = 0;
-    int count = 3;
-    ui.add(column(button("Under", [&] { ++presses; })));
+    ui.add(column({}, button({"under", nullptr, nullptr}, "Under", nullptr)));
+    ui.onClick("under", [&presses](Ui&) { ++presses; });
     CHECK(ui.setStyle("window{padding:0} button{width:400px;height:300px}"));
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
     ui.toast("Saved");
-    CHECK(ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(ui));
     auto saved = text(ui, "Saved");
     CHECK(saved && saved->x > 300 && saved->y > 240 && saved->color == (Color{255, 255, 255, 255}));
-    ui.toast("Left ", count, " files", std::chrono::seconds(5));
-    count = 9;
+    ui.toast("Left 3 files", 5000);
     auto left = text(ui, "Left 3 files");
     saved = text(ui, "Saved");
     CHECK(left && saved && saved->y < left->y);
     now = 2999;
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
     now = 3000;
-    CHECK(ui.needsRedraw() && !text(ui, "Saved") && text(ui, "Left 3 files"));
+    CHECK(UiAccess::needsRedraw(ui) && !text(ui, "Saved") && text(ui, "Left 3 files"));
     left = text(ui, "Left 3 files");
     mouse(ui, EventType::MouseMove, left->x + 4, left->y + 4);
     now = 9000;
@@ -105,13 +104,13 @@ static void testToast() {
     CHECK(!text(ui, "Click me") && presses == 0);
     click(ui, 10, 10);
     CHECK(presses == 1);
-    for (int i = 0; i < 7; ++i) ui.toast("N", i);
+    for (int i = 0; i < 7; ++i) ui.toast("N" + std::to_string(i));
     CHECK(!text(ui, "N0") && !text(ui, "N1") && text(ui, "N2") && text(ui, "N6"));
     CHECK(ui.setStyle("window{padding:0} button{width:400px;height:300px} toasts { padding: 0; gap: 0; } toast { background: #ff0000; color: #00ff00; max-width: none; }"));
     auto six = text(ui, "N6");
     CHECK(six && six->color == (Color{0, 255, 0, 255}));
     bool red = false;
-    for (const RectCommand& r : ui.drawList().rects()) red = red || (r.color == (Color{255, 0, 0, 255}) && std::abs(r.x + r.width - 400) < 1 && r.y + r.height == 300);
+    for (const RectCommand& r : UiAccess::drawList(ui).rects()) red = red || (r.color == (Color{255, 0, 0, 255}) && std::abs(r.x + r.width - 400) < 1 && r.y + r.height == 300);
     CHECK(red);
 }
 

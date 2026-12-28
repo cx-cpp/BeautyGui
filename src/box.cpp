@@ -86,6 +86,7 @@ void flexLine(std::vector<float>& size, const std::vector<float>& base, const st
 
 void Box::measure(const TextStyle& style) {
     Node::measure(style);
+    bar_.prepare(style);
     Result r = flex(kNone, kNone);
     rect.width = r.width;
     rect.height = r.height;
@@ -301,14 +302,89 @@ Box::Result Box::flex(float width, float height, Fit fit) const {
 void Box::place(float x, float y) {
     rect.x = x;
     rect.y = y;
-    Result r = flex(rect.width, rect.height);
+    float shift = 0;
+    Result r;
+    if (scrolls()) {
+        r = flex(rect.width, kNone);
+        content_ = r.height - border().top - border().bottom;
+        if (hasBar()) {
+            r = flex(std::max(0.f, rect.width - bar_.space()), kNone);
+            content_ = r.height - border().top - border().bottom;
+        }
+        offset_ = std::clamp(offset_, 0.f, maxOffset());
+        shift = offset_;
+        if (hasBar()) bar_.place(trackRect(), view(), content_, offset_);
+    } else {
+        r = flex(rect.width, rect.height);
+    }
     for (const Item& item : r.items) {
         item.node->rect.width = item.main;
         item.node->rect.height = item.cross;
-        item.node->place(std::round(x + item.main_pos), std::round(y + item.cross_pos));
+        item.node->place(std::round(x + item.main_pos), std::round(y + item.cross_pos - shift));
     }
     for (const NodePtr& child : children)
         if (child->layout.absolute && !child->layout.hidden) placeAbsolute(*child);
+}
+
+Rect Box::inner() const {
+    Edges b = border();
+    return Rect{rect.x + b.left, rect.y + b.top, std::max(0.f, rect.width - b.left - b.right), std::max(0.f, rect.height - b.top - b.bottom)};
+}
+
+Rect Box::trackRect() const {
+    Rect in = inner();
+    float left = in.x + in.width - bar_.margins().right - bar_.width();
+    return Rect{left, in.y, bar_.width(), in.height};
+}
+
+bool Box::shrinks(bool vertical) const { return vertical && scrolls(); }
+
+bool Box::clickable() const { return false; }
+
+bool Box::shows(float x, float y) const { return !scrolls() || inner().contains(x, y); }
+
+void Box::press(float, float y, int, bool) {
+    Rect t = bar_.thumbOf(trackRect(), view(), content_, offset_);
+    grab_ = y >= t.y && y < t.y + t.height ? y - t.y : t.height / 2;
+    drag(0, y);
+}
+
+void Box::drag(float, float y) {
+    Rect track = trackRect();
+    Rect top = bar_.thumbOf(track, view(), content_, 0);
+    float room = bar_.thumbOf(track, view(), content_, maxOffset()).y - top.y;
+    if (room <= 0) return;
+    moveTo((y - grab_ - top.y) / room * maxOffset());
+}
+
+bool Box::moveTo(float offset) {
+    float before = offset_;
+    offset_ = std::clamp(offset, 0.f, maxOffset());
+    return offset_ != before;
+}
+
+bool Box::wheel(float x, float y, float amount) {
+    if (scrolls() && !inner().contains(x, y)) return false;
+    if (Node::wheel(x, y, amount)) return true;
+    if (!scrolls() || layout.overflow_y == Overflow::Hidden) return false;
+    return moveTo(offset_ + amount);
+}
+
+bool Box::reveal(const Node* target) {
+    if (Node::reveal(target)) return true;
+    if (!scrolls() || target == this) return false;
+    const Rect& r = target->rect;
+    Rect in = inner();
+    if (r.y < in.y) return moveTo(offset_ + r.y - in.y);
+    if (r.y + r.height > in.y + in.height) return moveTo(offset_ + r.y + r.height - in.y - in.height);
+    return false;
+}
+
+bool Box::changed() const { return offset_ != shown_offset_ || Node::changed(); }
+
+void Box::synced() {
+    shown_offset_ = offset_;
+    Node::synced();
 }
 
 void Box::placeAbsolute(Node& n) const {
@@ -332,13 +408,23 @@ void Box::placeAbsolute(Node& n) const {
 }
 
 void Box::paint(DrawList& list, const TextStyle& style) const {
+    Rect in = inner();
+    if (scrolls()) list.pushClip(in.x, in.y, in.width, in.height);
     for (bool absolute : {false, true})
         for (const NodePtr& child : children)
             if (child->layout.absolute == absolute) child->draw(list, style);
+    if (scrolls()) {
+        if (hasBar()) bar_.draw(list, style, true);
+        list.popClip();
+    }
 }
 
 Node* Box::hit(float x, float y) {
     if (!isEnabled() || layout.hidden) return nullptr;
+    if (scrolls()) {
+        if (!inner().contains(x, y)) return nullptr;
+        if (hasBar() && trackRect().contains(x, y)) return this;
+    }
     for (bool absolute : {true, false})
         for (auto it = children.rbegin(); it != children.rend(); ++it)
             if ((*it)->layout.absolute == absolute)

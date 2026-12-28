@@ -33,12 +33,12 @@ struct Page {
     Page(NodePtr node, const std::string& css, NodePtr bar = nullptr) : window("look", 300, 200) {
         root = node.get();
         ui.add(std::move(node));
-        if (bar) ui.setMenuBar(std::move(bar));
+        if (bar) ui.add(std::move(bar));
         if (!ui.setStyle(css.empty() ? css : "button{border:none; border-radius:0; padding:6px 12px} " + css)) {
-            std::printf("FAILED style: %s\n", ui.styleError().c_str());
+            std::printf("FAILED style: %s\n", ui.getError().c_str());
             ++failed;
         }
-        ui.paint();
+        UiAccess::paint(ui);
     }
     void mouse(EventType type, float x, float y) {
         Event e;
@@ -46,12 +46,12 @@ struct Page {
         e.x = x;
         e.y = y;
         e.button = MouseButton::Left;
-        ui.handle(e);
-        ui.paint();
+        UiAccess::handle(ui, e);
+        UiAccess::paint(ui);
     }
 };
 
-static NodePtr b(const char* names = "") { return style(names, button("b", nullptr)); }
+static NodePtr b(const std::string& names = "", const char* id = nullptr) { return button({id, names.empty() ? nullptr : Name(names), nullptr}, "b", nullptr); }
 
 static void testColors() {
     const struct {
@@ -62,7 +62,7 @@ static void testColors() {
                 {"hsl(0, 100%, 50%)", 255, 0, 0}, {"hsl(120deg 100% 25%)", 0, 128, 0}, {"hsl(210, 50%, 40%)", 51, 102, 153}, {"hsl(-120, 100%, 50%)", 0, 0, 255},
                 {"RebeccaPurple", 102, 51, 153}, {"#0000", 0, 0, 0},              {"rgba(255,255,255,0.5)", 128, 128, 128}, {"rgb(255 255 255 / 50%)", 128, 128, 128}};
     for (const auto& g : good) {
-        Page p(column(b()), std::string("window{padding:0; background:black} button{background:") + g.text + "}");
+        Page p(column({}, b()), std::string("window{padding:0; background:black} button{background:") + g.text + "}");
         PIXEL(p, 5, 5, g.r, g.g, g.b);
     }
     Window window("look", 100, 100);
@@ -80,7 +80,7 @@ static void testColors() {
 }
 
 static void testStates() {
-    Page p(column(b("auto"), b("own")), "window{padding:0} column{gap:0} button{background:#646464} .own:hover{background:#0a141e} .own:active{background:#28323c}");
+    Page p(column({}, b("auto"), b("own")), "window{padding:0} column{gap:0} button{background:#646464} .own:hover{background:#0a141e} .own:active{background:#28323c}");
     PIXEL(p, 5, 5, 100, 100, 100);
     p.mouse(EventType::MouseMove, 5, 5);
     PIXEL(p, 5, 5, 116, 116, 116);
@@ -92,21 +92,23 @@ static void testStates() {
     PIXEL(p, 5, 35, 10, 20, 30);
     p.mouse(EventType::MouseDown, 5, 35);
     PIXEL(p, 5, 35, 40, 50, 60);
-    CHECK(!p.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(p.ui));
 
-    bool on = false;
-    Page d(column(enabled(on, b()), checkbox("c", on)), "window{padding:0} button{background:#646464} button:disabled{background:#050505} checkbox:checked::box{background:#00ff00}");
+    Page d(column({}, b("", "e"), checkbox({"c", nullptr}, "c", false)), "window{padding:0} button{background:#646464} button:disabled{background:#050505} checkbox:checked::box{background:#00ff00}");
+    d.ui.setEnabled("e", false);
+    UiAccess::paint(d.ui);
     PIXEL(d, 5, 5, 5, 5, 5);
-    on = true;
-    CHECK(d.ui.needsRedraw());
-    d.ui.paint();
+    d.ui.setEnabled("e", true);
+    d.ui.change("c", true);
+    CHECK(UiAccess::needsRedraw(d.ui));
+    UiAccess::paint(d.ui);
     PIXEL(d, 5, 5, 100, 100, 100);
     PIXEL(d, 12, 45, 0, 255, 0);
     PIXEL(d, 150, 40, 255, 255, 255);
 }
 
 static void testBorder() {
-    Page p(column(b()), "window{padding:0; background:black} button{width:60px; height:40px; background:blue; border:3px solid red}");
+    Page p(column({}, b()), "window{padding:0; background:black} button{width:60px; height:40px; background:blue; border:3px solid red}");
     PIXEL(p, 0, 0, 255, 0, 0);
     PIXEL(p, 2, 20, 255, 0, 0);
     PIXEL(p, 3, 3, 0, 0, 255);
@@ -115,7 +117,7 @@ static void testBorder() {
     PIXEL(p, 59, 39, 255, 0, 0);
     PIXEL(p, 60, 20, 0, 0, 0);
 
-    Page s(column(b()), "window{padding:0; background:black} button{width:60px; height:40px; background:blue; border-left:4px solid lime; border-bottom:2px solid yellow}");
+    Page s(column({}, b()), "window{padding:0; background:black} button{width:60px; height:40px; background:blue; border-left:4px solid lime; border-bottom:2px solid yellow}");
     PIXEL(s, 1, 10, 0, 255, 0);
     PIXEL(s, 4, 10, 0, 0, 255);
     PIXEL(s, 30, 0, 0, 0, 255);
@@ -123,14 +125,14 @@ static void testBorder() {
     PIXEL(s, 30, 39, 255, 255, 0);
     PIXEL(s, 30, 37, 0, 0, 255);
 
-    Page t(column(b()), "window{padding:0; background:black} button{width:60px; height:40px; background:transparent; border:2px solid rgba(255,0,0,0.5)}");
+    Page t(column({}, b()), "window{padding:0; background:black} button{width:60px; height:40px; background:transparent; border:2px solid rgba(255,0,0,0.5)}");
     for (int x : {0, 1, 10, 58, 59}) PIXEL(t, x, 0, 128, 0, 0);
     for (int y : {0, 1, 2, 20, 38, 39}) PIXEL(t, 0, y, 128, 0, 0);
     PIXEL(t, 30, 20, 0, 0, 0);
 }
 
 static void testRadius() {
-    Page p(column(b()), "window{padding:0; background:black} button{width:60px; height:40px; background:white; border-radius:10px 0 20px 5px}");
+    Page p(column({}, b()), "window{padding:0; background:black} button{width:60px; height:40px; background:white; border-radius:10px 0 20px 5px}");
     PIXEL(p, 0, 0, 0, 0, 0);
     PIXEL(p, 59, 0, 255, 255, 255);
     PIXEL(p, 59, 39, 0, 0, 0);
@@ -143,13 +145,13 @@ static void testRadius() {
             if (x >= 10 && x < 40) holes += p.renderer.pixel(x, y).r != 255;
     CHECK(holes == 0);
 
-    Page a(column(b()), "window{padding:0; background:black} button{width:60px; height:40px; background:rgba(255,255,255,0.5); border-radius:12px 3px 7px 16px}");
+    Page a(column({}, b()), "window{padding:0; background:black} button{width:60px; height:40px; background:rgba(255,255,255,0.5); border-radius:12px 3px 7px 16px}");
     int brighter = 0;
     for (int y = 0; y < 40; ++y)
         for (int x = 0; x < 60; ++x) brighter += a.renderer.pixel(x, y).r > 129;
     CHECK(brighter == 0);
 
-    Page r(column(b()), "window{padding:0; background:black} button{width:60px; height:40px; background:transparent; border:4px solid rgba(255,255,255,0.5); border-radius:12px 3px 0 16px}");
+    Page r(column({}, b()), "window{padding:0; background:black} button{width:60px; height:40px; background:transparent; border:4px solid rgba(255,255,255,0.5); border-radius:12px 3px 0 16px}");
     int inside = 0;
     brighter = 0;
     for (int y = 0; y < 40; ++y)
@@ -162,7 +164,7 @@ static void testRadius() {
     for (int x = 12; x < 57; ++x) PIXEL(r, x, 1, 128, 128, 128);
     for (int y = 12; y < 24; ++y) PIXEL(r, 1, y, 128, 128, 128);
 
-    Page big(column(b("pill"), b("circle")), "window{padding:0; background:black} button{background:white} .pill{width:100px; height:30px; border-radius:999px} .circle{width:40px; height:40px; border-radius:50%}");
+    Page big(column({}, b("pill"), b("circle")), "window{padding:0; background:black} button{background:white} .pill{width:100px; height:30px; border-radius:999px} .circle{width:40px; height:40px; border-radius:50%}");
     PIXEL(big, 0, 15, 255, 255, 255);
     PIXEL(big, 4, 2, 0, 0, 0);
     PIXEL(big, 50, 0, 255, 255, 255);
@@ -171,7 +173,7 @@ static void testRadius() {
 }
 
 static void testBorderTakesSpace() {
-    Page p(column(style("box", column(b())), style("abs", column(style("pin", b())))),
+    Page p(column({}, column({nullptr, "box"}, b()), column({nullptr, "abs"}, b("pin"))),
            "window{padding:0} column{gap:0} .box{border:5px solid red; padding:2px} .abs{width:100px; height:50px; border:4px solid red} .pin{position:absolute; top:0; right:0; width:20px}");
     const Rect& r = p.root->children[0]->children[0]->rect;
     CHECK(r.x == 7 && r.y == 7);
@@ -181,25 +183,25 @@ static void testBorderTakesSpace() {
 }
 
 static void testOpacity() {
-    Page p(column(style("half", column(b("in")))), "window{padding:0; background:black} button{background:white} .half{opacity:0.5} .in{opacity:50%}");
+    Page p(column({}, column({nullptr, "half"}, b("in"))), "window{padding:0; background:black} button{background:white} .half{opacity:0.5} .in{opacity:50%}");
     PIXEL(p, 5, 5, 64, 64, 64);
 }
 
 static void testScrollBox() {
-    Page p(column(style("s", scroll(60, column(b(), b(), b(), b())))), "window{padding:0; background:black} .s{background:#202020; padding:10px; border:2px solid red}");
+    Page p(column({}, column({nullptr, "s"}, b(), b(), b(), b())), "window{padding:0; background:black} .s{background:#202020; padding:10px; border:2px solid red; height:84px; overflow-y:auto}");
     Node* s = p.root->children[0].get();
     CHECK(s->rect.height == 84);
     PIXEL(p, 0, 30, 255, 0, 0);
     PIXEL(p, 5, 5, 32, 32, 32);
     PIXEL(p, 20, 5, 32, 32, 32);
     PIXEL(p, 20, 14, 246, 247, 249);
-    PIXEL(p, 20, 75, 32, 32, 32);
+    PIXEL(p, 20, 75, 246, 247, 249);
     Event e;
     e.type = EventType::MouseWheel;
     e.x = e.y = 20;
     e.dy = -100;
-    p.ui.handle(e);
-    p.ui.paint();
+    UiAccess::handle(p.ui, e);
+    UiAccess::paint(p.ui);
     PIXEL(p, 20, 5, 32, 32, 32);
     PIXEL(p, 20, 70, 246, 247, 249);
     PIXEL(p, 20, 74, 32, 32, 32);
@@ -207,8 +209,9 @@ static void testScrollBox() {
 
 static void testWindowAndMenu() {
     int runs = 0;
-    Page p(column(b()), "window{background:#102030} menubar{background:#eeeeee} menu{background:#fafafa} menu::popup{background:#fafafa; border:2px solid #ff0000; border-radius:0; box-shadow:none} menu:active{background:#00ff00} item:hover{background:#0000ff} .gone{display:none}",
-           menuBar(menu("File", item("New", [&] { ++runs; }), style("gone", item("Hidden", nullptr)), item("Quit", nullptr)), menu("Edit")));
+    Page p(column({}, b()), "window{background:#102030} menubar{background:#eeeeee} menu{background:#fafafa} menu::popup{background:#fafafa; border:2px solid #ff0000; border-radius:0; box-shadow:none} menu:active{background:#00ff00} item:hover{background:#0000ff} .gone{display:none}",
+           menuBar({}, menu({}, "File", item({"new", nullptr}, "New", nullptr), item({nullptr, "gone"}, "Hidden", nullptr), item({}, "Quit", nullptr)), menu({}, "Edit")));
+    p.ui.onClick("new", [&runs](Ui&) { ++runs; });
     PIXEL(p, 250, 150, 16, 32, 48);
     PIXEL(p, 2, 14, 238, 238, 238);
     p.mouse(EventType::MouseMove, 20, 14);
@@ -226,7 +229,7 @@ static void testWindowAndMenu() {
     p.mouse(EventType::MouseDown, 50, 45);
     p.mouse(EventType::MouseUp, 50, 45);
     CHECK(runs == 1);
-    CHECK(!p.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(p.ui));
 }
 
 static bool testText() {
@@ -234,15 +237,15 @@ static bool testText() {
     if (!std::ifstream(path).good()) return false;
     Font font;
     CHECK(font.load(path));
-    std::string value;
-    bool off = false;
-    Page p(column(label("aa"), b("big"), enabled(off, b()), enabled(off, b("off")), input("hint", value), style("small", column(label("x")))),
+    Page p(column({}, label({}, "aa"), b("big"), b("", "o1"), b("off", "o2"), input({"field", nullptr}, "hint", ""), column({nullptr, "small"}, label({}, "x"))),
            "window{padding:0; color:#102030; font-size:20px; text-align:right} label{width:200px} .big{font-size:1.5em; color:red; text-align:left; width:200px}"
            ".off:disabled{color:lime} input{text-align:center} .small{font-size:50%}",
-           menuBar(menu("File")));
+           menuBar({}, menu({}, "File")));
     p.ui.setFont(font, 16);
-    p.ui.paint();
-    const auto& t = p.ui.drawList().texts();
+    p.ui.setEnabled("o1", false);
+    p.ui.setEnabled("o2", false);
+    UiAccess::paint(p.ui);
+    const auto& t = UiAccess::drawList(p.ui).texts();
     CHECK(t.size() == 7);
     if (t.size() != 7) return true;
     CHECK(t[0].size == 20 && t[0].color == (Color{16, 32, 48, 255}));
@@ -257,26 +260,25 @@ static bool testText() {
     Event e;
     e.type = EventType::KeyDown;
     e.key = Key::Tab;
-    p.ui.handle(e);
-    p.ui.handle(e);
+    UiAccess::handle(p.ui, e);
+    UiAccess::handle(p.ui, e);
     e.type = EventType::Text;
     e.text = "abc";
-    p.ui.handle(e);
-    p.ui.paint();
-    const TextCommand& typed = p.ui.drawList().texts()[4];
+    UiAccess::handle(p.ui, e);
+    UiAccess::paint(p.ui);
+    const TextCommand& typed = UiAccess::drawList(p.ui).texts()[4];
     CHECK(typed.text == "abc" && std::abs(typed.x + font.measure("abc", 20) / 2 - 100) < 1);
     const Rect in = p.root->children[4]->rect;
     p.mouse(EventType::MouseDown, typed.x + 1, in.y + 5);
     p.mouse(EventType::MouseUp, typed.x + 1, in.y + 5);
     e.text = "Z";
-    p.ui.handle(e);
-    CHECK(value == "Zabc");
+    UiAccess::handle(p.ui, e);
+    CHECK(p.ui.getText("field") == "Zabc");
     return true;
 }
 
 static void testDefaultsUntouched() {
-    std::string v;
-    Page p(column(b(), input("h", v)), "");
+    Page p(column({}, b(), input({}, "h", "")), "");
     PIXEL(p, 20, 20, 246, 247, 249);
     PIXEL(p, 8, 58, 201, 206, 214);
     PIXEL(p, 20, 58, 255, 255, 255);

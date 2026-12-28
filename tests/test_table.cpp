@@ -23,7 +23,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -37,19 +37,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -64,34 +64,38 @@ static void twice(Ui& ui, float x, float y) {
     e.y = y;
     e.button = MouseButton::Left;
     e.clicks = 2;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
     mouse(ui, EventType::MouseUp, x, y);
 }
 
 static std::optional<TextCommand> text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return t;
     return std::nullopt;
 }
 
 using Rows = std::vector<std::vector<std::string>>;
 
+static const char* const kSheet = "window{padding:0} column{gap:0} table{height:118px}";
+
 struct Fixture {
     Window window{"table", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    int row = 0;
     int changes = 0;
     int opens = 0;
     Rows rows = {{"beta", "10"}, {"alpha", "9"}, {"gamma", "100"}, {"delta", "2"}};
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column(table(row, {"Name", "Size"}, rows, 3, [this] { ++changes; }, [this] { ++opens; })));
-        CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-        ui.paint();
+        ui.add(column({}, table({"table", nullptr}, {"Name", "Size"}, rows, 0)));
+        ui.onChange("table", [this](Ui&) { ++changes; });
+        ui.onOpen("table", [this](Ui&, int) { ++opens; });
+        CHECK(ui.setStyle(kSheet));
+        UiAccess::paint(ui);
     }
+    int row() { return ui.getIndex("table"); }
 };
 
 static void testSelect() {
@@ -100,24 +104,25 @@ static void testSelect() {
     auto alpha = text(f.ui, "alpha");
     CHECK(beta && alpha && alpha->y > beta->y && !text(f.ui, "delta"));
     click(f.ui, alpha->x, alpha->y + 4);
-    CHECK(f.row == 1 && f.changes == 1);
+    CHECK(f.row() == 1 && f.changes == 1);
     twice(f.ui, alpha->x, alpha->y + 4);
     CHECK(f.opens == 1 && f.changes == 1);
     key(f.ui, Key::Down);
     key(f.ui, Key::Down);
-    CHECK(f.row == 3 && f.changes == 3 && text(f.ui, "delta"));
+    CHECK(f.row() == 3 && f.changes == 3 && text(f.ui, "delta"));
     key(f.ui, Key::Home);
-    CHECK(f.row == 0);
+    CHECK(f.row() == 0);
     key(f.ui, Key::Enter);
     CHECK(f.opens == 2);
     key(f.ui, Key::G);
-    CHECK(f.row == 2);
-    f.row = 3;
-    CHECK(f.ui.needsRedraw() && text(f.ui, "delta"));
+    CHECK(f.row() == 2);
+    f.ui.change("table", 3);
+    CHECK(UiAccess::needsRedraw(f.ui) && text(f.ui, "delta"));
     f.rows.push_back({"epsilon", "7"});
-    CHECK(f.ui.needsRedraw());
+    f.ui.change("table", f.rows);
+    CHECK(UiAccess::needsRedraw(f.ui));
     key(f.ui, Key::End);
-    CHECK(f.row == 4 && text(f.ui, "epsilon"));
+    CHECK(f.row() == 4 && text(f.ui, "epsilon"));
 }
 
 static void testSort() {
@@ -128,13 +133,13 @@ static void testSort() {
     CHECK(text(f.ui, "delta")->y < text(f.ui, "alpha")->y && text(f.ui, "alpha")->y < text(f.ui, "beta")->y);
     click(f.ui, size->x + 2, size->y + 4);
     CHECK(text(f.ui, "gamma") && text(f.ui, "gamma")->y < text(f.ui, "beta")->y);
-    CHECK(f.row == 0);
+    CHECK(f.row() == 0);
     key(f.ui, Key::Down);
-    CHECK(f.row == 1);
+    CHECK(f.row() == 1);
     auto name = text(f.ui, "Name");
     click(f.ui, name->x + 2, name->y + 4);
     key(f.ui, Key::Home);
-    CHECK(f.row == 1);
+    CHECK(f.row() == 1);
 }
 
 static void testResize() {
@@ -142,7 +147,7 @@ static void testResize() {
     float before = text(f.ui, "Size")->x;
     float edge = before - 10;
     mouse(f.ui, EventType::MouseMove, edge - 1, 10);
-    CHECK(f.ui.cursor() == Cursor::ResizeX);
+    CHECK(UiAccess::cursor(f.ui) == Cursor::ResizeX);
     mouse(f.ui, EventType::MouseDown, edge - 1, 10);
     mouse(f.ui, EventType::MouseMove, edge + 59, 10);
     mouse(f.ui, EventType::MouseUp, edge + 59, 10);
@@ -155,11 +160,11 @@ static void testResize() {
 
 static void testStyle() {
     Fixture f;
-    CHECK(f.ui.setStyle("window{padding:0} tablehead { background: #ff0000; } tablecolumn { color: #00ff00; } tablerow:checked { background: #0000ff; color: #ffff00; } tablerow { padding: 10px 0; }"));
+    CHECK(f.ui.setStyle(std::string(kSheet) + " tablehead { background: #ff0000; } tablecolumn { color: #00ff00; } tablerow:checked { background: #0000ff; color: #ffff00; } tablerow { padding: 10px 0; }"));
     CHECK(text(f.ui, "Name")->color == (Color{0, 255, 0, 255}) && text(f.ui, "beta")->color == (Color{255, 255, 0, 255}));
     bool red = false;
     bool blue = false;
-    for (const RectCommand& r : f.ui.drawList().rects()) {
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) {
         red = red || r.color == (Color{255, 0, 0, 255});
         blue = blue || (r.color == (Color{0, 0, 255, 255}) && r.height >= 36);
     }

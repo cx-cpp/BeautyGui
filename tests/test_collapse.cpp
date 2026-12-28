@@ -22,7 +22,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -36,19 +36,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -56,8 +56,8 @@ static bool shows(Ui& ui, const std::string& s) {
 static Font font;
 
 static std::optional<TextCommand> text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return t;
     return std::nullopt;
 }
@@ -67,25 +67,25 @@ static void testCollapse() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    bool open = true;
-    bool flag = false;
-    bool never = false;
-    int count = 3;
     int presses = 0;
-    ui.add(column(collapse("General", column(checkbox("Auto", flag), button("Inner", [&] { ++presses; })), open), collapse("More (", count, ")", button("Hidden", [&] { ++presses; })),
-                  enabled(never, collapse("Off", label("Gone"))), button("After", [&] { ++presses; })));
+    ui.add(column({}, collapse({"general", nullptr}, "General", true, column({}, checkbox({}, "Auto", false), button({"inner", nullptr, nullptr}, "Inner", nullptr))),
+                  collapse({"more", nullptr}, "More (3)", false, button({"hidden", nullptr, nullptr}, "Hidden", nullptr)), collapse({"off", nullptr}, "Off", false, label({}, "Gone")),
+                  button({"after", nullptr, nullptr}, "After", nullptr)));
+    for (const char* id : {"inner", "hidden", "after"}) ui.onClick(id, [&presses](Ui&) { ++presses; });
+    ui.setEnabled("off", false);
+    auto open = [&ui] { return ui.getChecked("general"); };
     CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
     CHECK(text(ui, "Auto") && text(ui, "More (3)") && !text(ui, "Hidden"));
     float after = text(ui, "After")->y;
     auto head = text(ui, "General");
     click(ui, head->x, head->y + 4);
-    CHECK(!open && !text(ui, "Auto") && text(ui, "After")->y < after);
+    CHECK(!open() && !text(ui, "Auto") && text(ui, "After")->y < after);
     key(ui, Key::Space);
-    CHECK(open && text(ui, "Auto"));
+    CHECK(open() && text(ui, "Auto"));
     key(ui, Key::Left);
-    CHECK(!open);
+    CHECK(!open());
     key(ui, Key::Right);
-    CHECK(open);
+    CHECK(open());
     key(ui, Key::Tab);
     key(ui, Key::Tab);
     key(ui, Key::Tab);
@@ -95,8 +95,8 @@ static void testCollapse() {
     head = text(ui, "More (3)");
     click(ui, head->x, head->y + 4);
     CHECK(text(ui, "Hidden"));
-    count = 5;
-    CHECK(ui.needsRedraw() && text(ui, "More (5)"));
+    ui.change("more", "More (5)");
+    CHECK(UiAccess::needsRedraw(ui) && text(ui, "More (5)"));
     head = text(ui, "Off");
     click(ui, head->x, head->y + 4);
     CHECK(!text(ui, "Gone"));
@@ -110,19 +110,19 @@ static void testStyle() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.add(column(collapse("Head", label("Body"))));
+    ui.add(column({}, collapse({}, "Head", false, label({}, "Body"))));
     CHECK(ui.setStyle("window{padding:0} collapse::header { background: #ff0000; padding: 10px; } collapse::arrow { display: none; } collapse:checked::body { background: #00ff00; padding: 20px; } collapse:checked::header { background: #0000ff; }"));
     auto head = text(ui, "Head");
     CHECK(head && head->x == 10);
     bool red = false;
-    for (const RectCommand& r : ui.drawList().rects()) red = red || r.color == (Color{255, 0, 0, 255});
+    for (const RectCommand& r : UiAccess::drawList(ui).rects()) red = red || r.color == (Color{255, 0, 0, 255});
     CHECK(red);
     click(ui, 12, 12);
     auto body = text(ui, "Body");
     CHECK(body && body->x == 20);
     bool green = false;
     bool blue = false;
-    for (const RectCommand& r : ui.drawList().rects()) {
+    for (const RectCommand& r : UiAccess::drawList(ui).rects()) {
         green = green || r.color == (Color{0, 255, 0, 255});
         blue = blue || r.color == (Color{0, 0, 255, 255});
     }

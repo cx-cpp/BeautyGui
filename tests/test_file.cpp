@@ -33,14 +33,14 @@ struct Page {
     Renderer renderer{window};
     Ui ui{window, renderer};
 
-    Page() { ui.add(column()); }
+    Page() { ui.add(column({})); }
     Color color() {
-        ui.paint();
+        UiAccess::paint(ui);
         return renderer.pixel(100, 50);
     }
     bool waitReload(int ms) {
         for (int i = 0; i < ms; i += 10) {
-            if (ui.checkStyle()) return true;
+            if (UiAccess::checkStyle(ui)) return true;
             sleep(10);
         }
         return false;
@@ -63,7 +63,7 @@ static void testFinds(const fs::path& here) {
     CHECK(p.ui.loadStyle("cx_assets/모양 (1).css"));
     CHECK((p.color() == Color{1, 2, 3, 255}));
     CHECK(!p.ui.loadStyle("cx_assets/none.css"));
-    CHECK(p.ui.styleError() == "cannot open the style file: cx_assets/none.css");
+    CHECK(p.ui.getError() == "cannot open the style file: cx_assets/none.css");
     CHECK((p.color() == Color{1, 2, 3, 255}));
     Font font;
     CHECK(!font.load("cx_assets/none.ttf"));
@@ -75,12 +75,12 @@ static void testDefaultFont() {
     CHECK(font.loadDefault());
     CHECK(font.ok() && font.measure("Hello", 16) > 10);
     Page p;
-    p.ui.add(button("a much longer button label than the fixed one", nullptr));
+    p.ui.add(button({}, "a much longer button label than the fixed one", nullptr));
     SDL_Event quit{};
     quit.type = SDL_EVENT_QUIT;
     SDL_PushEvent(&quit);
     p.ui.run();
-    CHECK(!p.ui.drawList().texts().empty());
+    CHECK(!UiAccess::drawList(p.ui).texts().empty());
 }
 
 static void testWatch() {
@@ -90,14 +90,14 @@ static void testWatch() {
     CHECK(p.waitReload(1500));
     CHECK((p.color() == Color{255, 0, 0, 255}));
     CHECK(!p.waitReload(700));
-    CHECK(!p.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(p.ui));
     save("live.css", page("lime"));
     CHECK(p.waitReload(1500));
-    CHECK(p.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(p.ui));
     CHECK((p.color() == Color{0, 255, 0, 255}));
     save("live.css", "window{background:blue; colr:red}");
     CHECK(p.waitReload(1500));
-    CHECK(p.ui.styleError() == "line 1: unknown property 'colr'");
+    CHECK(p.ui.getError() == "line 1: unknown property 'colr'");
     CHECK((p.color() == Color{0, 0, 255, 255}));
     fs::remove("live.css");
     CHECK(!p.waitReload(1200));
@@ -121,33 +121,33 @@ static void testImport() {
     save("imp/dialogs/more/c.css", "window{background:var(--paint)}");
     save("imp/style.css", "window{--paint:#010203}\n@import \"dialogs/a.css\";");
     CHECK(p.ui.loadStyle("imp/style.css"));
-    CHECK(p.ui.styleError().empty());
+    CHECK(p.ui.getError().empty());
     CHECK((p.color() == Color{1, 2, 3, 255}));
     save("imp/style.css", "@import \"dialogs/none.css\";\nwindow{background:blue}");
     CHECK(!p.ui.loadStyle("imp/style.css"));
-    CHECK(p.ui.styleError() == "line 1: cannot open the imported file: dialogs/none.css");
+    CHECK(p.ui.getError() == "line 1: cannot open the imported file: dialogs/none.css");
     CHECK((p.color() == Color{0, 0, 255, 255}));
     save("imp/dialogs/a.css", "window{background:lime;\ncolr:red}");
     save("imp/style.css", "@import \"dialogs/a.css\";");
     CHECK(!p.ui.loadStyle("imp/style.css"));
-    CHECK(p.ui.styleError() == "dialogs/a.css line 2: unknown property 'colr'");
+    CHECK(p.ui.getError() == "dialogs/a.css line 2: unknown property 'colr'");
     CHECK((p.color() == Color{0, 255, 0, 255}));
     save("imp/a.css", "@import \"b.css\";\nwindow{background:red}");
     save("imp/b.css", "window{background:lime}\n@import \"a.css\";");
     CHECK(!p.ui.loadStyle("imp/a.css"));
-    CHECK(p.ui.styleError() == "b.css line 2: import cycle: imp/a.css -> b.css -> a.css");
+    CHECK(p.ui.getError() == "b.css line 2: import cycle: imp/a.css -> b.css -> a.css");
     CHECK((p.color() == Color{255, 0, 0, 255}));
     save("imp/self.css", "@import \"self.css\";\nwindow{background:blue}");
     CHECK(!p.ui.loadStyle("imp/self.css"));
-    CHECK(p.ui.styleError() == "line 1: import cycle: imp/self.css -> self.css");
+    CHECK(p.ui.getError() == "line 1: import cycle: imp/self.css -> self.css");
     CHECK((p.color() == Color{0, 0, 255, 255}));
     save("imp/style.css", "@import \"dialogs/a.css\"\nwindow{background:red}");
     CHECK(!p.ui.loadStyle("imp/style.css"));
-    CHECK(p.ui.styleError().find("line 1: missing ';' after @import") == 0);
+    CHECK(p.ui.getError().find("line 1: missing ';' after @import") == 0);
     CHECK((p.color() == Color{255, 0, 0, 255}));
     save("imp/style.css", "@import \"dialogs/a.css\" screen;\nwindow{background:red}");
     CHECK(!p.ui.loadStyle("imp/style.css"));
-    CHECK(p.ui.styleError() == "line 1: @import conditions are not supported: 'screen'");
+    CHECK(p.ui.getError() == "line 1: @import conditions are not supported: 'screen'");
     fs::remove_all("imp");
 }
 
@@ -165,7 +165,7 @@ static void testWatchImport() {
     CHECK(!p.waitReload(700));
     save("wi/parts/later.css", page("blue"));
     CHECK(p.waitReload(1500));
-    CHECK(p.ui.styleError().empty());
+    CHECK(p.ui.getError().empty());
     CHECK((p.color() == Color{0, 0, 255, 255}));
     fs::remove_all("wi");
 }
@@ -174,7 +174,7 @@ static void testRun() {
     save("run.css", page("red"));
     Page p;
     int paints = 0;
-    p.ui.setClock([&] {
+    UiAccess::setClock(p.ui, [&] {
         ++paints;
         return 0.0;
     });

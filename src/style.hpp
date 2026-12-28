@@ -1,5 +1,8 @@
 #pragma once
+#include <cstdint>
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "color.hpp"
 #include "cx/gui/ui.hpp"
@@ -7,6 +10,28 @@
 namespace cx::gui {
 
 using namespace detail;
+
+namespace detail {
+struct TabSource {
+    std::function<std::size_t()> size;
+    std::function<const void*()> data;
+    std::function<NodePtr(std::size_t)> make;
+};
+std::string formatNumber(double value);
+void bumpTree();
+std::uint64_t treeVersion();
+void setId(Node& node, const std::string& name);
+void addClasses(Node& node, const std::string& names);
+void applyAttrs(Node& node, const Attrs& attrs);
+NodePtr makeColumn();
+NodePtr makeRow();
+NodePtr makeLabel(std::vector<LabelPart> parts);
+NodePtr makeButton(NodePtr icon, std::vector<LabelPart> parts, std::function<void()> on_click);
+NodePtr makeDialog(bool& open, std::vector<LabelPart> title, NodePtr content, std::function<void()> on_close);
+NodePtr makeTitleBar();
+NodePtr makeStatusBar();
+NodePtr wrapTip(NodePtr widget, std::string text);
+}  // namespace detail
 
 inline constexpr float kPadding = 8;
 inline constexpr float kGap = 8;

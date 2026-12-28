@@ -19,6 +19,51 @@ using namespace cx::gui::detail;
 
 static Font font;
 
+static void put32(std::string& s, unsigned v) {
+    for (int i = 24; i >= 0; i -= 8) s += static_cast<char>(v >> i & 255);
+}
+
+static void savePng(const std::string& path, int w, int h, Color (*at)(int, int)) {
+    std::string raw;
+    for (int y = 0; y < h; ++y) {
+        raw += '\0';
+        for (int x = 0; x < w; ++x) {
+            Color c = at(x, y);
+            for (unsigned char v : {c.r, c.g, c.b, c.a}) raw += static_cast<char>(v);
+        }
+    }
+    std::string z = "\x78\x01";
+    unsigned a = 1, b = 0;
+    for (std::size_t i = 0; i < raw.size(); i += 60000) {
+        std::size_t n = std::min<std::size_t>(60000, raw.size() - i);
+        z += static_cast<char>(i + n == raw.size());
+        z += static_cast<char>(n & 255);
+        z += static_cast<char>(n >> 8);
+        z += static_cast<char>(~n & 255);
+        z += static_cast<char>(~n >> 8 & 255);
+        z += raw.substr(i, n);
+    }
+    for (char c : raw) {
+        a = (a + static_cast<unsigned char>(c)) % 65521;
+        b = (b + a) % 65521;
+    }
+    put32(z, b << 16 | a);
+    std::string out = "\x89PNG\r\n\x1a\n";
+    auto chunk = [&](const std::string& kind, const std::string& data) {
+        put32(out, static_cast<unsigned>(data.size()));
+        out += kind + data + std::string(4, '\0');
+    };
+    std::string head;
+    put32(head, static_cast<unsigned>(w));
+    put32(head, static_cast<unsigned>(h));
+    head += std::string("\x08\x06\0\0\0", 5);
+    chunk("IHDR", head);
+    chunk("IDAT", z);
+    chunk("IEND", "");
+    std::ofstream(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary) << out;
+}
+
+
 static bool near(float a, float b) { return a > b - 0.01f && a < b + 0.01f; }
 
 static void click(Ui& ui, float x, float y) {
@@ -28,14 +73,14 @@ static void click(Ui& ui, float x, float y) {
         e.x = x;
         e.y = y;
         e.button = MouseButton::Left;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
 }
 
 static std::vector<RectCommand> images(Ui& ui) {
-    ui.paint();
+    UiAccess::paint(ui);
     std::vector<RectCommand> found;
-    for (const RectCommand& r : ui.drawList().rects())
+    for (const RectCommand& r : UiAccess::drawList(ui).rects())
         if (r.image) found.push_back(r);
     return found;
 }
@@ -54,8 +99,8 @@ static int inked(const RectCommand& r) {
 }
 
 static const TextCommand* text(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return &t;
     return nullptr;
 }
@@ -67,10 +112,11 @@ static void testBuiltin() {
     ui.setFont(font, 16);
     std::vector<std::string> names{"file", "file-new", "folder", "folder-open", "save", "download", "upload", "copy", "cut", "paste", "undo", "redo", "edit", "trash", "plus", "minus", "close", "check", "search", "refresh", "settings", "filter", "sort", "arrow-up", "arrow-down", "arrow-left", "arrow-right", "chevron-up", "chevron-down", "chevron-left", "chevron-right", "info", "warning", "error", "success", "help", "menu", "more", "home", "user", "lock", "unlock", "eye", "eye-off"};
     std::vector<NodePtr> icons;
-    for (const std::string& name : names) icons.push_back(icon(name));
-    ui.add(row(std::move(icons)));
+    for (const std::string& name : names) icons.push_back(icon("icons." + name));
+    ui.add(row({"icons", nullptr}));
+    ui.change("icons", std::move(icons));
     CHECK(ui.setStyle("window{padding:0} row{gap:2px}"));
-    CHECK(ui.iconError().empty());
+    CHECK(ui.getError().empty());
     std::vector<RectCommand> shown = images(ui);
     CHECK(shown.size() == names.size());
     bool all = true;
@@ -86,9 +132,9 @@ static void testUnknown() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.add(row(icon("no-such-icon"), label("after")));
+    ui.add(row({}, icon("icons.no-such-icon"), label({}, "after")));
     CHECK(ui.setStyle("window{padding:0} row{gap:0}"));
-    CHECK(ui.iconError().find("no-such-icon") != std::string::npos);
+    CHECK(ui.getError().find("no-such-icon") != std::string::npos);
     CHECK(images(ui).empty());
     const TextCommand* t = text(ui, "after");
     CHECK(t && near(t->x, 16));
@@ -99,9 +145,9 @@ static void testStyle() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    bool never = false;
-    ui.add(row(icon("save"), style("big", icon("save")), icon("warning"), style("red", icon("info")), enabled(never, icon("error"))));
-    CHECK(ui.setStyle("window{padding:0} row{gap:0} .big { icon-size: 32px; stroke-width: 4px; } icon.warning { color: #00ff00; } .red { color: #ff0000; }"));
+    ui.add(row({}, icon("icons.save"), row({nullptr, "big"}, icon("icons.save")), icon("icons.warning"), row({nullptr, "red"}, icon("icons.info")), row({"off", nullptr}, icon("icons.error"))));
+    ui.setEnabled("off", false);
+    CHECK(ui.setStyle("window{padding:0} row{gap:0} .big icon { icon-size: 32px; stroke-width: 4px; } icon.warning { color: #00ff00; } .red icon { color: #ff0000; }"));
     std::vector<RectCommand> shown = images(ui);
     CHECK(shown.size() == 5);
     if (shown.size() == 5) {
@@ -120,7 +166,10 @@ static void testButton() {
     Ui ui{window, renderer};
     ui.setFont(font, 16);
     int clicks = 0;
-    ui.add(row(button(icon("save"), "Save", [&] { ++clicks; }), button(icon("settings"), [&] { ++clicks; }), style("danger", button(icon("warning"), "Warn", [] {})), button(icon("warning"), "Plain", [] {})));
+    ui.add(row({}, button({"save", nullptr, nullptr}, "Save", "icons.save"), button({"gear", nullptr, nullptr}, nullptr, "icons.settings"), button({nullptr, "danger", nullptr}, "Warn", "icons.warning"),
+               button({}, "Plain", "icons.warning")));
+    ui.onClick("save", [&clicks](Ui&) { ++clicks; });
+    ui.onClick("gear", [&clicks](Ui&) { ++clicks; });
     CHECK(ui.setStyle("window{padding:0} row{gap:0} button{padding:4px 10px; border-width:0} .danger { color: #ffffff; background: #e5484d; }"));
     std::vector<RectCommand> shown = images(ui);
     const TextCommand* save = text(ui, "Save");
@@ -141,41 +190,11 @@ static void testIconOnlyButton() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.add(row(button(icon("settings"), [] {}), label("next")));
+    ui.add(row({}, button({}, nullptr, "icons.settings"), label({}, "next")));
     CHECK(ui.setStyle("window{padding:0} row{gap:0} button{padding:4px 10px; border-width:0}"));
     std::vector<RectCommand> shown = images(ui);
     const TextCommand* next = text(ui, "next");
     CHECK(shown.size() == 1 && near(shown[0].x, 10) && next && near(next->x, 36));
-}
-
-static void testParts() {
-    Window window{"icon", 600, 400};
-    Renderer renderer{window};
-    Ui ui{window, renderer};
-    ui.setFont(font, 16);
-    bool on = false;
-    bool open = false;
-    int page = 0;
-    ui.add(column(toggle(icon("eye"), "Show", on), collapse(icon("settings"), "Settings", label("inside"), open), tabs(page, tab(icon("home"), "Home", label("a")), tab("Plain", label("b")))));
-    CHECK(ui.setStyle("window{padding:0} column{gap:0} button icon, toggle icon { icon-size: 18px; }"));
-    std::vector<RectCommand> shown = images(ui);
-    int icons = 0;
-    for (const RectCommand& r : shown) icons += r.width == 18 || r.width == 16;
-    CHECK(icons >= 3);
-    const TextCommand* show = text(ui, "Show");
-    const TextCommand* settings = text(ui, "Settings");
-    const TextCommand* home = text(ui, "Home");
-    bool eye = false;
-    bool gear = false;
-    bool house = false;
-    for (const RectCommand& r : shown) {
-        if (show && r.width == 18 && r.x < show->x && r.x + 18 <= show->x) eye = true;
-        if (settings && r.width == 16 && r.x + 16 <= settings->x && r.y < settings->y + 20) gear = true;
-        if (home && r.width == 16 && r.x + 16 <= home->x && r.y > (settings ? settings->y + 10 : 0)) house = true;
-    }
-    CHECK(eye && gear && house);
-    if (show) click(ui, show->x, show->y + 8);
-    CHECK(on);
 }
 
 static void testMenu() {
@@ -183,7 +202,8 @@ static void testMenu() {
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.setMenuBar(menuBar(menu("File", item(icon("save"), "Save", "Ctrl+S", [] {}), item("Plain", [] {}))));
+    ui.add(menuBar({}, menu({}, "File", item({"save", nullptr}, "Save", "icons.save"), item({}, "Plain", nullptr))));
+    ui.setShortcut("save", "Ctrl+S");
     CHECK(ui.setStyle("window{padding:0}"));
     const TextCommand* file = text(ui, "File");
     if (file) click(ui, file->x + 4, file->y + 6);
@@ -202,13 +222,15 @@ static void testFiles() {
     std::filesystem::create_directories(folder);
     std::string svg = (folder / "dot.svg").string();
     std::ofstream(svg) << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\" fill=\"#123456\"/></svg>";
+    std::string png = (folder / "logo.png").string();
+    savePng(png, 32, 32, [](int, int) { return Color{20, 120, 220, 255}; });
     Window window{"icon", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
     ui.setFont(font, 16);
-    ui.add(row(icon(svg), icon(CX_GUI_SOURCE_DIR "/examples/player/assets/logo.png"), icon((folder / "missing.svg").string())));
+    ui.add(row({}, icon(svg), icon(png), icon((folder / "missing.svg").string())));
     CHECK(ui.setStyle("window{padding:0; color: #ff0000} row{gap:0} icon{icon-size: 20px}"));
-    CHECK(ui.iconError().find("missing.svg") != std::string::npos);
+    CHECK(ui.getError().find("missing.svg") != std::string::npos);
     std::vector<RectCommand> shown = images(ui);
     CHECK(shown.size() == 2);
     if (shown.size() == 2) {
@@ -216,64 +238,6 @@ static void testFiles() {
         CHECK(shown[1].x >= 20 && shown[1].width <= 20 && !solid(shown[1], Color{255, 0, 0, 255}));
     }
     std::filesystem::remove_all(folder);
-}
-
-static void testChain() {
-    Window window{"icon", 700, 400};
-    Renderer renderer{window};
-    Ui ui{window, renderer};
-    double now = 0;
-    ui.setClock([&] { return now; });
-    ui.setFont(font, 16);
-    int clicks = 0;
-    bool never = false;
-    bool on = false;
-    bool open = true;
-    int page = 0;
-    NodePtr save = button("Save", [&] { ++clicks; }).icon("save").style("one").style("two");
-    NodePtr locked = button("Lock", [&] { ++clicks; }).icon("lock").enabled(never);
-    NodePtr tipped = button("Tip", [&] { ++clicks; }).tooltip("Tip ", clicks).icon("refresh");
-    ui.add(column(row(std::move(save), std::move(locked), std::move(tipped), label("plain").icon("save"), icon("trash").style("big")),
-                  toggle("Show", on).icon("eye"),
-                  collapse("Settings", label("inside"), open).icon("settings"),
-                  tabs(page, tab("Home", label("a")).icon("home"), tab("Plain", label("b"))),
-                  style("old", button(icon("user"), "Old", [&] { ++clicks; }))));
-    CHECK(ui.setStyle("window{padding:0} column{gap:0} row{gap:0} button{padding:4px 10px; border-width:0} .one { background: #00ff00; } .two { color: #ff0000; } .big { icon-size: 30px; } .old { color: #0000ff; }"));
-    std::vector<RectCommand> shown = images(ui);
-    int sized16 = 0;
-    bool big = false;
-    for (const RectCommand& r : shown) {
-        sized16 += near(r.width, 16);
-        big = big || near(r.width, 30);
-    }
-    CHECK(sized16 == 7 && big);
-    CHECK(!shown.empty() && solid(shown[0], Color{255, 0, 0, 255}));
-    bool green = false;
-    ui.paint();
-    for (const RectCommand& r : ui.drawList().rects()) green = green || r.color == (Color{0, 255, 0, 255});
-    CHECK(green);
-    bool blue = false;
-    for (const RectCommand& r : shown) blue = blue || solid(r, Color{0, 0, 255, 255});
-    CHECK(blue);
-    const TextCommand* lock = text(ui, "Lock");
-    float lock_x = lock ? lock->x : 0;
-    float lock_y = lock ? lock->y : 0;
-    click(ui, lock_x, lock_y + 8);
-    CHECK(clicks == 0);
-    const TextCommand* tip = text(ui, "Tip");
-    float tip_x = tip ? tip->x : 0;
-    float tip_y = tip ? tip->y : 0;
-    Event move;
-    move.type = EventType::MouseMove;
-    move.x = tip_x + 4;
-    move.y = tip_y + 8;
-    ui.handle(move);
-    ui.paint();
-    now = 600;
-    CHECK(text(ui, "Tip 0") != nullptr);
-    click(ui, tip_x + 4, tip_y + 8);
-    CHECK(clicks == 1);
-    CHECK(ui.iconError().empty());
 }
 
 int main() {
@@ -286,10 +250,8 @@ int main() {
     testStyle();
     testButton();
     testIconOnlyButton();
-    testParts();
     testMenu();
     testFiles();
-    testChain();
     std::printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

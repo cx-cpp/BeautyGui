@@ -23,21 +23,31 @@ struct Fixture {
     Renderer renderer{window};
     Font font;
     Ui ui{window, renderer};
-    std::string name;
-    std::string other;
-    bool on = true;
     int saves = 0;
     int plain = 0;
     int clicks = 0;
 
-    explicit Fixture(std::string start = "") : name(std::move(start)) {
+    explicit Fixture(const std::string& start = "") {
         CHECK(font.load(font_path));
         ui.setFont(font, 16);
-        ui.setMenuBar(menuBar(menu("File", item("Save", "Ctrl+S", [this] { ++saves; }), item("Copy all", "Ctrl+C", [this] { ++plain; }),
-                                   item("N", "N", [this] { ++plain; }), item("Del", "Del", [this] { ++plain; }), item("Reload", "F5", [this] { ++saves; }))));
-        ui.add(column(enabled(on, input("Name", name)), input("Other", other), button("Go", [this] { ++clicks; })));
-        ui.paint();
+        ui.add(menuBar({}, menu({}, "File", item({"save", nullptr}, "Save", nullptr), item({"copy-all", nullptr}, "Copy all", nullptr), item({"n", nullptr}, "N", nullptr),
+                                   item({"del", nullptr}, "Del", nullptr), item({"reload", nullptr}, "Reload", nullptr))));
+        ui.add(column({}, input({"name", nullptr}, "Name", start), input({"other", nullptr}, "Other", ""), button({"go", nullptr, nullptr}, "Go", nullptr)));
+        ui.setShortcut("save", "Ctrl+S");
+        ui.setShortcut("copy-all", "Ctrl+C");
+        ui.setShortcut("n", "N");
+        ui.setShortcut("del", "Del");
+        ui.setShortcut("reload", "F5");
+        ui.onClick("save", [this](Ui&) { ++saves; });
+        ui.onClick("reload", [this](Ui&) { ++saves; });
+        ui.onClick("copy-all", [this](Ui&) { ++plain; });
+        ui.onClick("n", [this](Ui&) { ++plain; });
+        ui.onClick("del", [this](Ui&) { ++plain; });
+        ui.onClick("go", [this](Ui&) { ++clicks; });
+        UiAccess::paint(ui);
     }
+    std::string name() { return ui.getText("name"); }
+    std::string other() { return ui.getText("other"); }
     void mouse(EventType type, float x, float y, int count = 1, bool shift = false) {
         Event e;
         e.type = type;
@@ -46,12 +56,12 @@ struct Fixture {
         e.clicks = count;
         e.shift = shift;
         e.button = MouseButton::Left;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     void click(float x, float y = 50, int count = 1, bool shift = false) {
         mouse(EventType::MouseDown, x, y, count, shift);
         mouse(EventType::MouseUp, x, y, count, shift);
-        ui.paint();
+        UiAccess::paint(ui);
     }
     void key(Key k, bool ctrl = false, bool shift = false) {
         Event e;
@@ -59,24 +69,24 @@ struct Fixture {
         e.key = k;
         e.ctrl = ctrl;
         e.shift = shift;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     void type(const std::string& text) {
         Event e;
         e.type = EventType::Text;
         e.text = text;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     void compose(const std::string& text) {
         Event e;
         e.type = EventType::Compose;
         e.text = text;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     }
     float at(const std::string& before) const { return 16 + font.measure(before, 16); }
     std::string shownText() {
-        ui.paint();
-        for (const TextCommand& t : ui.drawList().texts())
+        UiAccess::paint(ui);
+        for (const TextCommand& t : UiAccess::drawList(ui).texts())
             if (t.y > 40 && t.y < 60) return t.text;
         return "";
     }
@@ -85,45 +95,45 @@ struct Fixture {
 static void testTyping() {
     Fixture f;
     f.type("x");
-    CHECK(f.name.empty());
+    CHECK(f.name().empty());
     CHECK(f.shownText() == "Name");
     f.click(100);
     f.type("a");
     f.type("b");
-    CHECK(f.name == "ab");
-    CHECK(f.ui.needsRedraw());
+    CHECK(f.name() == "ab");
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(f.shownText() == "ab");
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.key(Key::Left);
     f.type("X");
-    CHECK(f.name == "aXb");
+    CHECK(f.name() == "aXb");
     f.key(Key::Backspace);
-    CHECK(f.name == "ab");
+    CHECK(f.name() == "ab");
     f.key(Key::Delete);
-    CHECK(f.name == "a");
+    CHECK(f.name() == "a");
     f.key(Key::Delete);
     f.key(Key::Backspace);
     f.key(Key::Backspace);
-    CHECK(f.name.empty());
+    CHECK(f.name().empty());
     f.type("one\r\ntwo\tx\x01");
-    CHECK(f.name == "one two x");
+    CHECK(f.name() == "one two x");
 }
 
 static void testUtf8() {
     Fixture f("가나다");
     f.click(200);
     f.key(Key::Backspace);
-    CHECK(f.name == "가나");
+    CHECK(f.name() == "가나");
     f.key(Key::Left);
     f.type("é");
-    CHECK(f.name == "가é나");
+    CHECK(f.name() == "가é나");
     f.key(Key::Home);
     f.key(Key::Delete);
-    CHECK(f.name == "é나");
+    CHECK(f.name() == "é나");
     Fixture bad("a\xFF\xE0z");
     bad.click(200);
     for (int i = 0; i < 6; ++i) bad.key(Key::Backspace);
-    CHECK(bad.name.empty());
+    CHECK(bad.name().empty());
 }
 
 static void testSelection() {
@@ -132,46 +142,46 @@ static void testSelection() {
     f.key(Key::Right, false, true);
     f.key(Key::Right, false, true);
     f.type("-");
-    CHECK(f.name == "hello-orld");
+    CHECK(f.name() == "hello-orld");
     f.key(Key::A, true);
     f.type("z");
-    CHECK(f.name == "z");
+    CHECK(f.name() == "z");
 
-    f.name = "one two three";
-    f.ui.paint();
+    f.ui.change("name", "one two three");
+    UiAccess::paint(f.ui);
     f.click(f.at("one t"), 50, 2);
     f.type("2");
-    CHECK(f.name == "one 2 three");
+    CHECK(f.name() == "one 2 three");
     f.click(f.at("one t"), 50, 3);
     f.type("all");
-    CHECK(f.name == "all");
+    CHECK(f.name() == "all");
 
-    f.name = "abcdef";
-    f.ui.paint();
+    f.ui.change("name", "abcdef");
+    UiAccess::paint(f.ui);
     f.mouse(EventType::MouseDown, f.at("ab"), 50);
     f.mouse(EventType::MouseMove, f.at("abcd"), 150);
     f.mouse(EventType::MouseUp, f.at("abcd"), 150);
     f.type("_");
-    CHECK(f.name == "ab_ef");
+    CHECK(f.name() == "ab_ef");
     f.click(f.at("a"));
     f.click(f.at("ab_e"), 50, 1, true);
     f.key(Key::Delete);
-    CHECK(f.name == "af");
+    CHECK(f.name() == "af");
 
-    f.name = "one two three";
-    f.ui.paint();
+    f.ui.change("name", "one two three");
+    UiAccess::paint(f.ui);
     f.mouse(EventType::MouseDown, f.at("one t"), 50, 2);
     f.mouse(EventType::MouseMove, f.at("one two thr"), 50);
     f.mouse(EventType::MouseUp, f.at("one two thr"), 50);
     f.type("X");
-    CHECK(f.name == "one X");
-    f.name = "one two three";
-    f.ui.paint();
+    CHECK(f.name() == "one X");
+    f.ui.change("name", "one two three");
+    UiAccess::paint(f.ui);
     f.mouse(EventType::MouseDown, f.at("one t"), 50, 2);
     f.mouse(EventType::MouseMove, 0, 50);
     f.mouse(EventType::MouseUp, 0, 50);
     f.type("X");
-    CHECK(f.name == "X three");
+    CHECK(f.name() == "X three");
 }
 
 static void testWords() {
@@ -180,16 +190,16 @@ static void testWords() {
     f.key(Key::End);
     f.key(Key::Left, true);
     f.type("|");
-    CHECK(f.name == "one two, |three");
+    CHECK(f.name() == "one two, |three");
     f.key(Key::Backspace);
     f.key(Key::Backspace, true);
-    CHECK(f.name == "one twothree");
+    CHECK(f.name() == "one twothree");
     f.key(Key::Home);
     f.key(Key::Delete, true);
-    CHECK(f.name == "twothree");
+    CHECK(f.name() == "twothree");
     f.key(Key::Right, true, true);
     f.key(Key::Backspace);
-    CHECK(f.name.empty());
+    CHECK(f.name().empty());
 }
 
 static void testClipboard() {
@@ -203,11 +213,11 @@ static void testClipboard() {
     f.key(Key::C, true);
     CHECK(f.window.clipboard() == "copy ");
     f.key(Key::X, true);
-    CHECK(f.name == "me");
+    CHECK(f.name() == "me");
     f.key(Key::End);
     f.window.setClipboard("\n한글");
     f.key(Key::V, true);
-    CHECK(f.name == "me 한글");
+    CHECK(f.name() == "me 한글");
     CHECK(f.plain == 0);
 }
 
@@ -216,26 +226,26 @@ static void testUndo() {
     f.click(100);
     for (const char* c : {"o", "n", "e", " ", "t", "w", "o"}) f.type(c);
     f.key(Key::Z, true);
-    CHECK(f.name == "one ");
+    CHECK(f.name() == "one ");
     f.key(Key::Z, true);
-    CHECK(f.name.empty());
+    CHECK(f.name().empty());
     f.key(Key::Z, true);
     f.key(Key::Y, true);
-    CHECK(f.name == "one ");
+    CHECK(f.name() == "one ");
     f.key(Key::Z, true, true);
-    CHECK(f.name == "one two");
+    CHECK(f.name() == "one two");
     f.key(Key::Y, true);
     f.key(Key::Backspace);
     f.key(Key::Backspace);
-    CHECK(f.name == "one t");
+    CHECK(f.name() == "one t");
     f.key(Key::Z, true);
-    CHECK(f.name == "one two");
+    CHECK(f.name() == "one two");
     f.key(Key::Backspace);
     f.key(Key::Y, true);
-    CHECK(f.name == "one tw");
-    f.name = "outside";
+    CHECK(f.name() == "one tw");
+    f.ui.change("name", "outside");
     f.key(Key::Z, true);
-    CHECK(f.name == "outside");
+    CHECK(f.name() == "outside");
 }
 
 static void testCompose() {
@@ -243,35 +253,35 @@ static void testCompose() {
     f.click(200);
     f.key(Key::Left);
     f.compose("ㅎ");
-    CHECK(f.ui.needsRedraw());
+    CHECK(UiAccess::needsRedraw(f.ui));
     CHECK(f.shownText() == "aㅎb");
-    CHECK(f.name == "ab");
+    CHECK(f.name() == "ab");
     f.compose("한");
     f.key(Key::Backspace);
     CHECK(f.shownText() == "a한b");
     f.type("한");
     f.compose("");
-    CHECK(f.name == "a한b");
+    CHECK(f.name() == "a한b");
     CHECK(f.shownText() == "a한b");
 
     f.compose("글");
     f.click(200);
-    CHECK(f.name == "a한글b");
+    CHECK(f.name() == "a한글b");
     f.compose("끝");
     f.click(100, 86);
-    CHECK(f.name == "a한글b끝");
+    CHECK(f.name() == "a한글b끝");
     f.type("o");
-    CHECK(f.other == "o");
+    CHECK(f.other() == "o");
 
     f.key(Key::A, true);
     f.compose("새");
-    CHECK(f.other.empty());
+    CHECK(f.other().empty());
     f.click(20, 14);
-    CHECK(f.other == "새");
+    CHECK(f.other() == "새");
     f.key(Key::Escape);
     f.key(Key::Z, true);
     f.key(Key::Z, true);
-    CHECK(f.other == "o");
+    CHECK(f.other() == "o");
 }
 
 static void testEnter() {
@@ -281,17 +291,18 @@ static void testEnter() {
     CHECK(font.load(font_path));
     Ui ui(window, renderer);
     ui.setFont(font, 16);
-    std::string text;
-    std::string plain;
     std::vector<std::string> sent;
     int menu_runs = 0;
-    ui.setMenuBar(menuBar(menu("File", item("Run", "Enter", [&] { ++menu_runs; }))));
-    ui.add(column(input("Text", text, [&] {
-                      sent.push_back(text);
-                      text.clear();
-                  }),
-                  input("Plain", plain), label("Sent: ", text)));
-    ui.paint();
+    ui.add(menuBar({}, menu({}, "File", item({"run", nullptr}, "Run", nullptr))));
+    ui.add(column({}, input({"text", nullptr}, "Text", ""), input({}, "Plain", ""), label({}, "Sent: ")));
+    ui.setShortcut("run", "Enter");
+    ui.onClick("run", [&menu_runs](Ui&) { ++menu_runs; });
+    ui.onSubmit("text", [&sent](Ui& self) {
+        sent.push_back(self.getText("text"));
+        self.change("text", "");
+    });
+    auto text = [&ui] { return ui.getText("text"); };
+    UiAccess::paint(ui);
     auto send = [&](EventType type, const std::string& value, Key key = Key::None, bool repeat = false, bool ctrl = false) {
         Event e;
         e.type = type;
@@ -299,7 +310,7 @@ static void testEnter() {
         e.key = key;
         e.repeat = repeat;
         e.ctrl = ctrl;
-        ui.handle(e);
+        UiAccess::handle(ui, e);
     };
     auto enter = [&](bool repeat = false, bool ctrl = false) { send(EventType::KeyDown, "", Key::Enter, repeat, ctrl); };
     using Sent = std::vector<std::string>;
@@ -308,10 +319,10 @@ static void testEnter() {
     send(EventType::Text, "hello");
     enter();
     CHECK((sent == Sent{"hello"}));
-    CHECK(ui.needsRedraw() && text.empty());
-    ui.paint();
+    CHECK(UiAccess::needsRedraw(ui) && text().empty());
+    UiAccess::paint(ui);
     send(EventType::Text, "again");
-    CHECK(text == "again");
+    CHECK(text() == "again");
     enter(true);
     enter(false, true);
     CHECK(sent.size() == 1);
@@ -333,20 +344,20 @@ static void testEnter() {
     CHECK(sent.size() == 4 && sent.back() == "안녕");
     send(EventType::Text, "a");
     CHECK(sent.size() == 4);
-    text.clear();
+    ui.change("text", "");
 
     send(EventType::Compose, "かな");
     enter();
     send(EventType::Compose, "");
     send(EventType::Text, "かな");
-    CHECK(sent.size() == 4 && text == "かな");
-    text.clear();
+    CHECK(sent.size() == 4 && text() == "かな");
+    ui.change("text", "");
 
     send(EventType::Compose, "글");
     enter();
     send(EventType::KeyDown, "", Key::Left);
     send(EventType::Text, "글");
-    CHECK(sent.size() == 4 && text == "글");
+    CHECK(sent.size() == 4 && text() == "글");
     CHECK(menu_runs == 0);
 
     send(EventType::KeyDown, "", Key::Tab);
@@ -361,35 +372,35 @@ static void testFocus() {
     f.type("1");
     f.key(Key::Tab);
     f.type("2");
-    CHECK(f.name == "1" && f.other == "2");
+    CHECK(f.name() == "1" && f.other() == "2");
     f.key(Key::Tab);
     f.key(Key::Tab);
     f.type("3");
-    CHECK(f.name == "3");
+    CHECK(f.name() == "3");
     f.key(Key::Tab, false, true);
     f.key(Key::Tab, false, true);
     f.type("4");
-    CHECK(f.other == "4");
+    CHECK(f.other() == "4");
     f.click(400, 180);
     f.type("5");
-    CHECK(f.other == "4");
+    CHECK(f.other() == "4");
     f.click(100);
     f.click(40, 122);
     CHECK(f.clicks == 1);
     f.type("6");
-    CHECK(f.name == "3");
+    CHECK(f.name() == "3");
 
     f.click(100);
-    f.on = false;
+    f.ui.setEnabled("name", false);
     f.type("7");
-    CHECK(f.name == "3");
-    f.on = true;
+    CHECK(f.name() == "3");
+    f.ui.setEnabled("name", true);
     f.type("8");
-    CHECK(f.name == "3");
-    f.on = false;
+    CHECK(f.name() == "3");
+    f.ui.setEnabled("name", false);
     f.key(Key::Tab);
     f.type("9");
-    CHECK(f.other == "9");
+    CHECK(f.other() == "9");
 }
 
 static void testShortcuts() {
@@ -405,7 +416,7 @@ static void testShortcuts() {
     f.key(Key::N);
     f.key(Key::Delete);
     CHECK(f.plain == 2);
-    CHECK(f.name == "abc");
+    CHECK(f.name() == "abc");
 }
 
 static void testMenuWhileFocused() {
@@ -414,21 +425,21 @@ static void testMenuWhileFocused() {
     f.click(20, 14);
     f.type("x");
     f.key(Key::Backspace);
-    CHECK(f.name == "abc");
+    CHECK(f.name() == "abc");
     f.key(Key::Escape);
     f.type("x");
-    CHECK(f.name == "abcx");
+    CHECK(f.name() == "abcx");
 }
 
 static void testScrollAndClip() {
     Fixture f;
     f.click(100);
     for (int i = 0; i < 60; ++i) f.type("W");
-    f.ui.paint();
-    const DrawList& list = f.ui.drawList();
+    UiAccess::paint(f.ui);
+    const DrawList& list = UiAccess::drawList(f.ui);
     bool clipped = false;
     for (const DrawItem& item : list.items())
-        if (item.is_text && list.texts()[item.index].text == f.name) {
+        if (item.is_text && list.texts()[item.index].text == f.name()) {
             clipped = item.clip >= 0;
             CHECK(list.texts()[item.index].x < 0);
         }
@@ -439,32 +450,32 @@ static void testScrollAndClip() {
     CHECK(!outside);
     CHECK(list.clips().size() == 2);
     f.key(Key::Home);
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     bool at_start = false;
-    for (const TextCommand& t : f.ui.drawList().texts()) at_start = at_start || (t.text == f.name && t.x == 16);
+    for (const TextCommand& t : UiAccess::drawList(f.ui).texts()) at_start = at_start || (t.text == f.name() && t.x == 16);
     CHECK(at_start);
 }
 
 static void testRedrawRules() {
     Fixture f("abc");
     f.click(200);
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.key(Key::End);
     f.key(Key::Right);
     f.key(Key::N);
     f.compose("");
     f.type("");
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
     f.key(Key::Left);
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
-    f.name = "longer text";
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
-    f.name = "";
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
+    f.ui.change("name", "longer text");
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
+    f.ui.change("name", "");
     f.key(Key::Backspace);
     f.type("k");
-    CHECK(f.name == "k");
+    CHECK(f.name() == "k");
 }
 
 static void testWindowEvents() {
@@ -489,15 +500,14 @@ static void testWindowEvents() {
     SDL_Window** all = SDL_GetWindows(&count);
     CHECK(count == 1);
     Renderer renderer(window);
-    std::string value;
     Ui ui(window, renderer);
-    ui.add(input("", value));
-    ui.paint();
+    ui.add(input({}, "", ""));
+    UiAccess::paint(ui);
     CHECK(!SDL_TextInputActive(all[0]));
     Event tab;
     tab.type = EventType::KeyDown;
     tab.key = Key::Tab;
-    ui.handle(tab);
+    UiAccess::handle(ui, tab);
     CHECK(SDL_TextInputActive(all[0]));
     SDL_free(all);
 }

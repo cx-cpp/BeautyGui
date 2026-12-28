@@ -21,7 +21,7 @@ static void mouse(Ui& ui, EventType type, float x, float y) {
     e.x = x;
     e.y = y;
     e.button = MouseButton::Left;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -35,19 +35,19 @@ static void key(Ui& ui, Key k, bool shift = false, bool ctrl = false) {
     e.key = k;
     e.shift = shift;
     e.ctrl = ctrl;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static void type(Ui& ui, const std::string& s) {
     Event e;
     e.type = EventType::Text;
     e.text = s;
-    ui.handle(e);
+    UiAccess::handle(ui, e);
 }
 
 static bool shows(Ui& ui, const std::string& s) {
-    ui.paint();
-    for (const TextCommand& t : ui.drawList().texts())
+    UiAccess::paint(ui);
+    for (const TextCommand& t : UiAccess::drawList(ui).texts())
         if (t.text == s) return true;
     return false;
 }
@@ -58,90 +58,92 @@ struct Fixture {
     Window window{"spin", 400, 300};
     Renderer renderer{window};
     Ui ui{window, renderer};
-    int count = 5;
-    float scale = 1.5f;
     int changes = 0;
-    bool never = false;
 
     Fixture() {
         ui.setFont(font, 16);
-        ui.add(column(spin(count, 0, 10, [this] { ++changes; }), spin(scale, 0.5, 2, 0.1), enabled(never, spin(count, 0, 10))));
+        ui.add(column({}, spin({"count", nullptr}, 0, 10, 5), spin({"scale", nullptr}, 0.5, 2.0, 1.5), spin({"never", nullptr}, 0, 10, 5)));
+        ui.onChange("count", [this](Ui&) { ++changes; });
+        ui.setEnabled("never", false);
         CHECK(ui.setStyle("window{padding:0} column{gap:0}"));
-        ui.paint();
+        UiAccess::paint(ui);
     }
+    int count() { return static_cast<int>(ui.getNumber("count")); }
+    float scale() { return static_cast<float>(ui.getNumber("scale")); }
 };
 
 static void testButtons() {
     Fixture f;
     CHECK(shows(f.ui, "5") && shows(f.ui, "1.5"));
     click(f.ui, 110, 8);
-    CHECK(f.count == 6 && f.changes == 1 && shows(f.ui, "6"));
+    CHECK(f.count() == 6 && f.changes == 1 && shows(f.ui, "6"));
     click(f.ui, 110, 22);
     click(f.ui, 110, 22);
-    CHECK(f.count == 4 && f.changes == 3);
+    CHECK(f.count() == 4 && f.changes == 3);
     for (int i = 0; i < 20; ++i) click(f.ui, 110, 8);
-    CHECK(f.count == 10 && f.changes == 9);
+    CHECK(f.count() == 10 && f.changes == 9);
     click(f.ui, 110, 34);
-    CHECK(std::abs(f.scale - 1.6f) < 1e-5f && shows(f.ui, "1.6"));
+    CHECK(std::abs(f.scale() - 1.6f) < 1e-5f && shows(f.ui, "1.6"));
     click(f.ui, 110, 62);
-    CHECK(f.count == 10);
+    CHECK(f.count() == 10);
 }
 
 static void testKeys() {
     Fixture f;
     key(f.ui, Key::Tab);
     key(f.ui, Key::Up);
-    CHECK(f.count == 6);
+    CHECK(f.count() == 6);
     key(f.ui, Key::PageDown);
-    CHECK(f.count == 0 && shows(f.ui, "0"));
+    CHECK(f.count() == 0 && shows(f.ui, "0"));
     key(f.ui, Key::Down);
-    CHECK(f.count == 0 && f.changes == 2);
+    CHECK(f.count() == 0 && f.changes == 2);
     key(f.ui, Key::Tab);
     for (int i = 0; i < 3; ++i) key(f.ui, Key::Down);
-    CHECK(std::abs(f.scale - 1.2f) < 1e-5f && shows(f.ui, "1.2"));
+    CHECK(std::abs(f.scale() - 1.2f) < 1e-5f && shows(f.ui, "1.2"));
     key(f.ui, Key::Tab, true);
     key(f.ui, Key::A, false, true);
     type(f.ui, "7");
-    CHECK(f.count == 0);
+    CHECK(f.count() == 0);
     key(f.ui, Key::Enter);
-    CHECK(f.count == 7 && f.changes == 3);
+    CHECK(f.count() == 7 && f.changes == 3);
     key(f.ui, Key::A, false, true);
     type(f.ui, "4x2");
     CHECK(shows(f.ui, "42"));
     key(f.ui, Key::Tab);
-    CHECK(f.count == 10 && shows(f.ui, "10"));
+    CHECK(f.count() == 10 && shows(f.ui, "10"));
     key(f.ui, Key::A, false, true);
     type(f.ui, "-");
     key(f.ui, Key::Tab, true);
-    CHECK(std::abs(f.scale - 1.2f) < 1e-5f && shows(f.ui, "1.2"));
+    CHECK(std::abs(f.scale() - 1.2f) < 1e-5f && shows(f.ui, "1.2"));
     key(f.ui, Key::Tab);
     key(f.ui, Key::A, false, true);
     type(f.ui, "0,75");
     click(f.ui, 300, 200);
-    CHECK(std::abs(f.scale - 0.75f) < 1e-5f && shows(f.ui, "0.75"));
+    CHECK(std::abs(f.scale() - 0.75f) < 1e-5f && shows(f.ui, "0.75"));
 }
 
 static void testOutside() {
     Fixture f;
-    f.count = 3;
-    CHECK(f.ui.needsRedraw() && shows(f.ui, "3"));
+    f.ui.change("count", 3);
+    CHECK(UiAccess::needsRedraw(f.ui) && shows(f.ui, "3"));
     CHECK(f.changes == 0);
 }
 
 static void testStyle() {
     Fixture f;
     CHECK(f.ui.setStyle("window{padding:0} column{gap:0} spin { width: 200px; } spin::up, spin::down { width: 40px; background: #ff0000; } spin::up:disabled { background: #00ff00; }"));
-    f.count = 10;
-    f.ui.paint();
+    f.ui.change("count", 10);
+    f.ui.change("never", 10);
+    UiAccess::paint(f.ui);
     int red = 0;
     int green = 0;
-    for (const RectCommand& r : f.ui.drawList().rects()) {
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects()) {
         if (r.color == (Color{255, 0, 0, 255}) && std::abs(r.width - 40) < 1) ++red;
         if (r.color == (Color{0, 255, 0, 255}) && std::abs(r.width - 40) < 1 && r.x > 150) ++green;
     }
     CHECK(green == 2 && red >= 3);
     click(f.ui, 180, 22);
-    CHECK(f.count == 9);
+    CHECK(f.count() == 9);
 }
 
 int main() {

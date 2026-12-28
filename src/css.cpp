@@ -2,6 +2,7 @@
 #include "icon.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -189,7 +190,7 @@ bool pick(const std::string& s, std::initializer_list<std::pair<const char*, T>>
 const std::initializer_list<std::pair<const char*, Align>> kItems = {
     {"start", Align::Start}, {"flex-start", Align::Start}, {"center", Align::Center}, {"end", Align::End}, {"flex-end", Align::End}, {"stretch", Align::Stretch}};
 
-const char* const kTypes[] = {"window", "column", "row", "button", "checkbox", "label", "input", "scroll", "menubar", "menu", "item", "image", "titlebar", "titlebutton", "slider", "progress", "combo", "option", "textarea", "radio", "radioitem", "scrollbar", "separator", "tabs", "tabbar", "tabbutton", "tabpage", "pages", "list", "listitem", "dialog", "floating", "tooltip", "contextmenu", "spin", "toggle", "collapse", "splitter", "hsplit", "vsplit", "statusbar", "toasts", "toast", "table", "tablehead", "tablecolumn", "tablerow", "tree", "treeitem", "icon", "spacer"};
+const char* const kTypes[] = {"window", "column", "row", "button", "checkbox", "label", "input", "scroll", "menubar", "menu", "item", "image", "titlebar", "titlebutton", "slider", "progress", "dropdown", "option", "textarea", "radio", "radioitem", "scrollbar", "separator", "tabs", "tabbar", "tabbutton", "tabpage", "pages", "list", "listitem", "dialog", "floating", "tooltip", "contextmenu", "spin", "toggle", "collapse", "splitter", "hsplit", "vsplit", "statusbar", "toasts", "toast", "table", "tablehead", "tablecolumn", "tablerow", "tree", "treeitem", "icon", "spacer", "grid", "sidebar", "radiogroup"};
 const char* const kStates[] = {"hover", "active", "focus", "disabled", "checked", "first-child", "last-child", "root", "placeholder", "expanded", "collapsed"};
 const char* const kSides[] = {"top", "right", "bottom", "left"};
 const char* const kParts[] = {"box", "dot", "mark", "label", "track", "fill", "thumb", "arrow", "caret", "selection", "shortcut", "popup", "minimize", "maximize", "close", "backdrop", "title", "body", "up", "down", "header", "handle", "indent", "dirty"};
@@ -198,7 +199,7 @@ const char* const kPartStates[] = {"hover", "active", "focus", "disabled", "chec
 bool hasPart(const std::string& type, const std::string& part) {
     static const std::pair<const char*, const char*> owners[] = {
         {"radio", " box dot label "},     {"checkbox", " box mark label "}, {"toggle", " track thumb label "}, {"collapse", " header arrow body "}, {"splitter", " handle "}, {"tablecolumn", " arrow handle "}, {"treeitem", " indent arrow "}, {"hsplit", " handle "}, {"vsplit", " handle "},   {"slider", " track fill thumb "},       {"progress", " track fill "},
-        {"combo", " arrow popup "},       {"scrollbar", " thumb "},           {"input", " caret selection "}, {"spin", " caret selection up down "},         {"textarea", " caret selection "},
+        {"dropdown", " arrow popup "},       {"scrollbar", " thumb "},           {"input", " caret selection "}, {"spin", " caret selection up down "},         {"textarea", " caret selection "},
         {"item", " shortcut arrow mark "}, {"menu", " popup arrow shortcut "}, {"titlebar", " minimize maximize close "}, {"option", " mark "}, {"dialog", " backdrop title close body "}, {"floating", " backdrop body "}, {"tabbutton", " close dirty "}};
     for (const auto& [owner, list] : owners)
         if (type == owner) return std::string(list).find(" " + part + " ") != std::string::npos;
@@ -217,10 +218,10 @@ const char* const kBaseSheet =
     "menubar { background: #f3f4f6; border-bottom: 1px solid #e3e6eb; }"
     "menubar > menu { padding: 6px 10px; border-radius: 4px; }"
     "menubar > menu:hover { background: #e8ebf0; }"
-    "menu::popup, combo::popup { background: #ffffff; border: 1px solid #d8dce3; border-radius: 8px; padding: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }"
+    "menu::popup, dropdown::popup { background: #ffffff; border: 1px solid #d8dce3; border-radius: 8px; padding: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }"
     "menu::popup { margin-top: 2px; }"
     "menu menu::popup { margin: 0 2px; }"
-    "combo::popup { margin-top: 4px; margin-bottom: 4px; }"
+    "dropdown::popup { margin-top: 4px; margin-bottom: 4px; }"
     "item, option { padding: 6px 10px; border-radius: 4px; }"
     "option:checked { background: #eef2fe; }"
     "item:hover, option:hover { background: accentcolor; color: #ffffff; }"
@@ -303,6 +304,10 @@ const char* const kBaseSheet =
     "button:hover { background: #eceef2; }"
     "button:active { background: #e1e4e9; }"
     "button:focus { outline: 2px solid accentcolor; outline-offset: 2px; }"
+    "sidebar { background: #f6f7f9; padding: 6px; gap: 2px; }"
+    "sidebar > button { background: transparent; border-width: 0; text-align: left; }"
+    "sidebar > button:hover { background: #eceef2; }"
+    "sidebar > button:checked { background: #e3e9fd; color: accentcolor; }"
     "input, textarea, spin { background: #ffffff; border: 1px solid #c9ced6; border-radius: 6px; }"
     "input:hover, textarea:hover, spin:hover { border-color: #9aa1ac; }"
     "input:focus, textarea:focus, spin:focus { border-color: accentcolor; }"
@@ -369,17 +374,17 @@ const char* const kBaseSheet =
     "slider:hover::thumb { background: #f3f6ff; }"
     "slider:active::thumb { background: #e8efff; }"
     "slider:focus::thumb { box-shadow: 0 0 0 3px rgba(59, 108, 246, 0.25); }"
-    "combo { background: #ffffff; border: 1px solid #c9ced6; border-radius: 6px; padding: 5px 11px; }"
-    "combo:hover { background: #ffffff; border-color: #9aa1ac; }"
-    "combo:focus { border-color: accentcolor; }"
-    "combo:disabled { background: #f3f4f6; border-color: #e3e6eb; }"
-    "combo::arrow { width: 10px; height: 6px; stroke-width: 1.5px; mark-shape: chevron-down; color: #6b7280; }"
+    "dropdown { background: #ffffff; border: 1px solid #c9ced6; border-radius: 6px; padding: 5px 11px; }"
+    "dropdown:hover { background: #ffffff; border-color: #9aa1ac; }"
+    "dropdown:focus { border-color: accentcolor; }"
+    "dropdown:disabled { background: #f3f4f6; border-color: #e3e6eb; }"
+    "dropdown::arrow { width: 10px; height: 6px; stroke-width: 1.5px; mark-shape: chevron-down; color: #6b7280; }"
     "scrollbar { width: 5px; margin-left: 8px; background: transparent; }"
     "scrollbar::thumb { min-height: 20px; background: #c4c9d1; border-radius: 3px; }"
     "scrollbar:hover::thumb { background: #9aa1ac; }"
     "scrollbar:active::thumb { background: #6b7280; }"
     "window > scrollbar { margin-left: 0; margin-right: 2px; }"
-    "combo > scrollbar, textarea > scrollbar { margin-left: 0; }"
+    "dropdown > scrollbar, textarea > scrollbar { margin-left: 0; }"
     "icon.info { color: #3b6cf6; }"
     "icon.warning { color: #d97706; }"
     "icon.error { color: #e5484d; }"
@@ -518,6 +523,68 @@ std::function<void(Layout&)> parseProperty(const std::string& name, const std::s
         bool v = false;
         if (!pick<bool>(value, {{"nowrap", false}, {"wrap", true}}, v)) return nullptr;
         return [v](Layout& s) { s.wrap = v; };
+    }
+    if (name == "overflow" || name == "overflow-x" || name == "overflow-y") {
+        std::vector<std::string> parts = words(value);
+        if (parts.empty() || parts.size() > (name == "overflow" ? 2u : 1u)) return nullptr;
+        Overflow v[2]{};
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            if (!pick<Overflow>(parts[i], {{"visible", Overflow::Visible}, {"hidden", Overflow::Hidden}, {"clip", Overflow::Hidden}, {"auto", Overflow::Auto}, {"scroll", Overflow::Scroll}}, v[i])) return nullptr;
+        if (parts.size() == 1) v[1] = v[0];
+        if (name == "overflow-x") return [x = v[0]](Layout& s) { s.overflow_x = x; };
+        if (name == "overflow-y") return [y = v[0]](Layout& s) { s.overflow_y = y; };
+        return [x = v[0], y = v[1]](Layout& s) {
+            s.overflow_x = x;
+            s.overflow_y = y;
+        };
+    }
+    if (name == "grid-template-columns") {
+        std::vector<Track> tracks;
+        auto track = [](const std::string& word, Track& out) {
+            if (word == "auto") {
+                out = Track{};
+                return true;
+            }
+            float v = 0;
+            std::string unit;
+            std::size_t end = 0;
+            while (end < word.size() && (std::isdigit(static_cast<unsigned char>(word[end])) || word[end] == '.')) ++end;
+            if (end == 0) return false;
+            auto [ptr, error] = std::from_chars(word.data(), word.data() + end, v);
+            if (error != std::errc() || ptr != word.data() + end || v < 0) return false;
+            unit = word.substr(end);
+            if (unit == "fr") out = Track{v, Track::Unit::Fr};
+            else if (unit == "px" || (unit.empty() && v == 0)) out = Track{v, Track::Unit::Px};
+            else if (unit == "%") out = Track{v, Track::Unit::Percent};
+            else return false;
+            return true;
+        };
+        std::string text = value;
+        while (true) {
+            std::size_t at = text.find("repeat(");
+            if (at == std::string::npos) break;
+            std::size_t close = text.find(')', at);
+            if (close == std::string::npos) return nullptr;
+            std::string inside = text.substr(at + 7, close - at - 7);
+            std::size_t comma = inside.find(',');
+            if (comma == std::string::npos) return nullptr;
+            int count = 0;
+            std::string number = inside.substr(0, comma);
+            number.erase(std::remove(number.begin(), number.end(), ' '), number.end());
+            auto [ptr, error] = std::from_chars(number.data(), number.data() + number.size(), count);
+            if (error != std::errc() || ptr != number.data() + number.size() || count < 1 || count > 1000) return nullptr;
+            std::string each = inside.substr(comma + 1);
+            std::string expanded;
+            for (int i = 0; i < count; ++i) expanded += " " + each + " ";
+            text = text.substr(0, at) + expanded + text.substr(close + 1);
+        }
+        for (const std::string& word : words(text)) {
+            Track t;
+            if (!track(word, t)) return nullptr;
+            tracks.push_back(t);
+        }
+        if (tracks.empty()) return nullptr;
+        return [tracks](Layout& s) { s.columns = tracks; };
     }
     if (name == "position") {
         bool v = false;

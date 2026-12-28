@@ -1,3 +1,4 @@
+#include <string>
 #include <SDL3/SDL.h>
 
 #include <cstdio>
@@ -25,8 +26,8 @@ static Event mouse(EventType type, float x, float y, MouseButton b = MouseButton
 }
 
 static void click(Ui& ui, float x, float y) {
-    ui.handle(mouse(EventType::MouseDown, x, y));
-    ui.handle(mouse(EventType::MouseUp, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseDown, x, y));
+    UiAccess::handle(ui, mouse(EventType::MouseUp, x, y));
 }
 
 static bool rectIs(const RectCommand& r, float x, float y, float w, float h) {
@@ -40,23 +41,24 @@ struct Fixture {
     Renderer renderer{window};
     Ui ui{window, renderer};
     int clicks = 0;
-    bool flag = false;
 
     Fixture() {
-        ui.add(column(button("A", [this] { ++clicks; }), checkbox("B", flag)));
-        ui.paint();
+        ui.add(column({}, button({"a", nullptr, nullptr}, "A", nullptr), checkbox({"b", nullptr}, "B", false)));
+        ui.onClick("a", [this](Ui&) { ++clicks; });
+        UiAccess::paint(ui);
     }
+    bool flag() { return ui.getChecked("b"); }
 };
 
 static void testLayout() {
     Fixture f;
-    const auto& r = f.ui.drawList().rects();
+    const auto& r = UiAccess::drawList(f.ui).rects();
     CHECK(r.size() == 4);
     CHECK(rectIs(r[0], 8, 8, 160, 28));
     CHECK(rectIs(r[2], 12, 50, 16, 16));
-    f.flag = true;
-    f.ui.paint();
-    const auto& r2 = f.ui.drawList().rects();
+    f.ui.change("b", true);
+    UiAccess::paint(f.ui);
+    const auto& r2 = UiAccess::drawList(f.ui).rects();
     CHECK(r2.size() == 5);
     CHECK(rectIs(r2[4], 15, 54, 10, 8) && r2[4].image);
 }
@@ -65,10 +67,10 @@ static void testAddMultiple() {
     Window window("test", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    ui.add(button("A", nullptr));
-    ui.add(button("B", nullptr));
-    ui.paint();
-    const auto& r = ui.drawList().rects();
+    ui.add(button({}, "A", nullptr));
+    ui.add(button({}, "B", nullptr));
+    UiAccess::paint(ui);
+    const auto& r = UiAccess::drawList(ui).rects();
     CHECK(r.size() == 4);
     CHECK(rectIs(r[0], 8, 8, 160, 28));
     CHECK(rectIs(r[2], 8, 44, 160, 28));
@@ -84,62 +86,62 @@ static void testButtonClick() {
     click(f.ui, 250, 150);
     CHECK(f.clicks == 2);
 
-    f.ui.handle(mouse(EventType::MouseDown, 20, 20));
-    f.ui.handle(mouse(EventType::MouseUp, 250, 150));
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 20, 20));
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 250, 150));
     CHECK(f.clicks == 2);
 
-    f.ui.handle(mouse(EventType::MouseDown, 250, 150));
-    f.ui.handle(mouse(EventType::MouseUp, 20, 20));
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 250, 150));
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 20, 20));
     CHECK(f.clicks == 2);
 
-    f.ui.handle(mouse(EventType::MouseDown, 20, 20, MouseButton::Right));
-    f.ui.handle(mouse(EventType::MouseUp, 20, 20, MouseButton::Right));
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 20, 20, MouseButton::Right));
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 20, 20, MouseButton::Right));
     CHECK(f.clicks == 2);
 
-    f.ui.handle(mouse(EventType::MouseUp, 20, 20));
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 20, 20));
     CHECK(f.clicks == 2);
 }
 
 static void testCheckboxToggle() {
     Fixture f;
-    CHECK(!f.flag);
+    CHECK(!f.flag());
     click(f.ui, 20, 50);
-    CHECK(f.flag);
+    CHECK(f.flag());
     click(f.ui, 100, 50);
-    CHECK(!f.flag);
+    CHECK(!f.flag());
     click(f.ui, 20, 20);
-    CHECK(!f.flag);
+    CHECK(!f.flag());
 }
 
 static void testRedrawOnlyWhenNeeded() {
     Fixture f;
-    CHECK(!f.ui.needsRedraw());
-    f.flag = true;
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
-    CHECK(!f.ui.needsRedraw());
+    CHECK(!UiAccess::needsRedraw(f.ui));
+    f.ui.change("b", true);
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
-    f.ui.handle(mouse(EventType::MouseDown, 20, 20));
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
-    CHECK(!f.ui.needsRedraw());
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 20, 20));
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
-    f.ui.handle(mouse(EventType::MouseMove, 30, 30));
-    CHECK(!f.ui.needsRedraw());
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 30, 30));
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
     Event expose;
     expose.type = EventType::Expose;
-    f.ui.handle(expose);
-    CHECK(f.ui.needsRedraw());
+    UiAccess::handle(f.ui, expose);
+    CHECK(UiAccess::needsRedraw(f.ui));
 }
 
 static void testClickChangesOwnVariable() {
     Fixture f;
     click(f.ui, 20, 50);
-    CHECK(f.flag);
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
-    CHECK(!f.ui.needsRedraw());
+    CHECK(f.flag());
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
+    CHECK(!UiAccess::needsRedraw(f.ui));
 }
 
 static void testPixels() {
@@ -148,20 +150,20 @@ static void testPixels() {
     CHECK(colorIs(f.renderer.pixel(20, 20), 246, 247, 249));
     CHECK(colorIs(f.renderer.pixel(12, 58), 154, 161, 172));
 
-    f.ui.handle(mouse(EventType::MouseDown, 20, 20));
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 20, 20));
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 225, 228, 233));
-    f.ui.handle(mouse(EventType::MouseUp, 20, 20));
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 20, 20));
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 236, 238, 242));
     Event leave;
     leave.type = EventType::MouseLeave;
-    f.ui.handle(leave);
-    f.ui.paint();
+    UiAccess::handle(f.ui, leave);
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 246, 247, 249));
 
     click(f.ui, 20, 50);
-    f.ui.paint();
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(14, 58), 59, 108, 246));
 }
 
@@ -169,58 +171,58 @@ static void testHover() {
     Fixture f;
     CHECK(colorIs(f.renderer.pixel(20, 20), 246, 247, 249));
 
-    f.ui.handle(mouse(EventType::MouseMove, 250, 150));
-    CHECK(!f.ui.needsRedraw());
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 250, 150));
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
-    f.ui.handle(mouse(EventType::MouseMove, 20, 20));
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 20, 20));
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 236, 238, 242));
     CHECK(colorIs(f.renderer.pixel(12, 58), 154, 161, 172));
 
-    f.ui.handle(mouse(EventType::MouseMove, 60, 25));
-    CHECK(!f.ui.needsRedraw());
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 60, 25));
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
-    f.ui.handle(mouse(EventType::MouseMove, 20, 50));
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 20, 50));
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 246, 247, 249));
     CHECK(colorIs(f.renderer.pixel(12, 58), 107, 114, 128));
 
-    f.ui.handle(mouse(EventType::MouseMove, 172, 20));
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 172, 20));
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 246, 247, 249));
     CHECK(colorIs(f.renderer.pixel(12, 58), 154, 161, 172));
 
-    f.ui.handle(mouse(EventType::MouseMove, 20, 20));
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 20, 20));
+    UiAccess::paint(f.ui);
     Event leave;
     leave.type = EventType::MouseLeave;
-    f.ui.handle(leave);
-    CHECK(f.ui.needsRedraw());
-    f.ui.paint();
+    UiAccess::handle(f.ui, leave);
+    CHECK(UiAccess::needsRedraw(f.ui));
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 246, 247, 249));
-    f.ui.handle(leave);
-    CHECK(!f.ui.needsRedraw());
+    UiAccess::handle(f.ui, leave);
+    CHECK(!UiAccess::needsRedraw(f.ui));
 
-    f.ui.handle(mouse(EventType::MouseDown, 20, 20));
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseDown, 20, 20));
+    UiAccess::paint(f.ui);
     CHECK(colorIs(f.renderer.pixel(20, 20), 225, 228, 233));
-    f.ui.handle(mouse(EventType::MouseMove, 250, 150));
-    f.ui.handle(mouse(EventType::MouseUp, 250, 150));
-    f.ui.paint();
+    UiAccess::handle(f.ui, mouse(EventType::MouseMove, 250, 150));
+    UiAccess::handle(f.ui, mouse(EventType::MouseUp, 250, 150));
+    UiAccess::paint(f.ui);
     CHECK(f.clicks == 0);
     CHECK(colorIs(f.renderer.pixel(20, 20), 246, 247, 249));
 }
 
 static void testClose() {
     Fixture f;
-    CHECK(!f.ui.closed());
+    CHECK(!UiAccess::closed(f.ui));
     Event e;
     e.type = EventType::Close;
-    f.ui.handle(e);
-    CHECK(f.ui.closed());
+    UiAccess::handle(f.ui, e);
+    CHECK(UiAccess::closed(f.ui));
 }
 
 static void push(SDL_Event s) { CHECK(SDL_PushEvent(&s)); }
@@ -245,8 +247,8 @@ static void testRun() {
     push(quit);
     f.ui.run();
     CHECK(f.clicks == 1);
-    CHECK(f.flag);
-    CHECK(f.ui.closed());
+    CHECK(f.flag());
+    CHECK(UiAccess::closed(f.ui));
 }
 
 static void testBadWindow() {
@@ -255,73 +257,58 @@ static void testBadWindow() {
         Window window("bad", 100, 100);
         Renderer renderer(window);
         Ui ui(window, renderer);
-        bool flag = false;
-        ui.add(column(button("A", nullptr), checkbox("B", flag)));
-        ui.paint();
+        ui.add(column({}, button({}, "A", nullptr), checkbox({}, "B", false)));
+        UiAccess::paint(ui);
         ui.run();
-        CHECK(!ui.closed());
+        CHECK(!UiAccess::closed(ui));
     }
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
-}
-
-static void testToText() {
-    CHECK(detail::toText(42) == "42" && detail::toText(-7L) == "-7");
-    CHECK(detail::toText(true) == "true" && detail::toText(false) == "false");
-    CHECK(detail::toText(0.1f) == "0.1" && detail::toText(2.0) == "2" && detail::toText(1234567.5) == "1234567.5");
-    CHECK(detail::toText(100.0) == "100" && detail::toText(-0.0) == "0" && detail::toText(-1.25) == "-1.25");
-    CHECK(detail::toText('x') == "x");
 }
 
 static void testLabelRedraw() {
     Window window("test", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    int clicks = 0;
-    std::string status = "Ready";
-    const char* fixed = "fixed";
-    ui.add(column(button("A", [&] { ++clicks; }), label("Clicked ", clicks, " times"), label(status), label(fixed, std::string("temp"), 3)));
-    ui.paint();
-    CHECK(!ui.needsRedraw());
-    clicks = 5;
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(!ui.needsRedraw());
-    status = "Done";
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    status = "Done";
-    CHECK(!ui.needsRedraw());
+    ui.add(column({}, button({}, "A", nullptr), label({"count", nullptr}, "Clicked 0 times"), label({"status", nullptr}, "Ready")));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
+    ui.change("count", "Clicked 5 times");
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
+    ui.change("status", "Done");
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    ui.change("status", "Done");
+    CHECK(!UiAccess::needsRedraw(ui));
 }
 
 static void testButtonText() {
     Window window("test", 300, 200);
     Renderer renderer(window);
     Ui ui(window, renderer);
-    bool playing = false;
     int likes = 0;
-    std::string icon = "A";
-    ui.add(column(button(icon, nullptr), button("Like ", likes, [&] { ++likes; }), button(pick(playing, "Stop", "Play"), [&] { playing = !playing; }), label(pick(playing, icon, "-"))));
-    ui.paint();
-    CHECK(!ui.needsRedraw());
-    icon = "B";
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(!ui.needsRedraw());
+    ui.add(column({}, button({"icon", nullptr, nullptr}, "A", nullptr), button({"like", nullptr, nullptr}, "Like 0", nullptr), button({"play", nullptr, nullptr}, "Play", nullptr)));
+    ui.onClick("like", [&likes](Ui& self) {
+        ++likes;
+        self.change("like", "Like " + std::to_string(likes));
+    });
+    ui.onClick("play", [](Ui& self) { self.change("play", self.getText("play") == "Play" ? "Stop" : "Play"); });
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
+    ui.change("icon", "B");
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
     click(ui, 20, 56);
-    CHECK(likes == 1);
-    CHECK(ui.needsRedraw());
-    ui.paint();
+    CHECK(likes == 1 && ui.getText("like") == "Like 1");
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
     click(ui, 20, 92);
-    CHECK(playing);
-    CHECK(ui.needsRedraw());
-    ui.paint();
-    CHECK(!ui.needsRedraw());
-    playing = true;
-    CHECK(!ui.needsRedraw());
-    LabelPart part = pick(playing, icon, "-");
-    CHECK(part() == "B");
-    playing = false;
-    CHECK(part() == "-");
+    CHECK(ui.getText("play") == "Stop");
+    CHECK(UiAccess::needsRedraw(ui));
+    UiAccess::paint(ui);
+    CHECK(!UiAccess::needsRedraw(ui));
 }
 
 static void testCloseCall() {
@@ -329,7 +316,11 @@ static void testCloseCall() {
     Renderer renderer(window);
     Ui ui(window, renderer);
     int after = 0;
-    ui.setMenuBar(menuBar(menu("File", item("Quit", "Ctrl+Q", [&] { ui.close(); }), item("New", "Ctrl+N", [&] { ++after; }))));
+    ui.add(menuBar({}, menu({}, "File", item({"quit", nullptr}, "Quit", nullptr), item({"new", nullptr}, "New", nullptr))));
+    ui.setShortcut("quit", "Ctrl+Q");
+    ui.setShortcut("new", "Ctrl+N");
+    ui.onClick("quit", [](Ui& self) { self.close(); });
+    ui.onClick("new", [&after](Ui&) { ++after; });
     for (SDL_Keycode code : {SDLK_Q, SDLK_N}) {
         SDL_Event s{};
         s.type = SDL_EVENT_KEY_DOWN;
@@ -338,7 +329,7 @@ static void testCloseCall() {
         CHECK(SDL_PushEvent(&s));
     }
     ui.run();
-    CHECK(ui.closed());
+    CHECK(UiAccess::closed(ui));
     CHECK(after == 0);
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
 }
@@ -354,7 +345,6 @@ int main() {
     testHover();
     testClose();
     testRun();
-    testToText();
     testLabelRedraw();
     testButtonText();
     testCloseCall();

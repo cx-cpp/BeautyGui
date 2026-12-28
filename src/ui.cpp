@@ -277,7 +277,10 @@ private:
     NodePtr icon_;
     std::vector<LabelPart> parts_;
     std::function<void()> on_click_;
-    void addOnClick(std::function<void()> f) override { chain(on_click_, std::move(f)); }
+    bool addOnClick(std::function<void()> f) override {
+        chain(on_click_, std::move(f));
+        return true;
+    }
     std::string shown_;
     std::string text_;
 };
@@ -594,7 +597,10 @@ private:
     std::function<void(double)> set_;
     double step_;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
     Part thumb_;
 };
 
@@ -726,7 +732,10 @@ public:
         if (on_change_) on_change_();
     }
 
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
 
     bool changed() const override { return value_ != shown_; }
 
@@ -767,7 +776,10 @@ public:
 private:
     bool& value_;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
     bool shown_;
 };
 
@@ -1159,6 +1171,8 @@ private:
         return std::max(0.f, vertical_ ? handle_.outerHeight(0) : handle_.outerWidth(0));
     }
 
+    bool moved_ = false;
+
     Node* folded() const {
         if (!*collapsed_ || pane_ == Pane::None) return nullptr;
         return children[pane_ == Pane::First ? 0 : 1].get();
@@ -1178,6 +1192,8 @@ private:
         float low = least(*children[0]);
         float high = std::max(low, room - least(*children[1]));
         float ratio = std::isfinite(*ratio_) ? std::clamp(*ratio_, 0.f, 1.f) : 0.5f;
+        const Length& want = vertical_ ? children[0]->layout.height : children[0]->layout.width;
+        if (!moved_ && want.unit != Length::Unit::Auto && room > 0) ratio = std::clamp(children[0]->resolve(want, room, room * ratio) / room, 0.f, 1.f);
         float first = std::round(std::clamp(room * ratio, std::min(low, room), std::min(high, room)));
         return {first, std::max(0.f, room - first)};
     }
@@ -1191,6 +1207,7 @@ private:
         float high = std::max(low, room - least(*children[1]));
         first = std::clamp(first, std::min(low, room), std::min(high, room));
         *ratio_ = first / room;
+        moved_ = true;
     }
 
     void moveBy(float delta) {
@@ -1264,7 +1281,10 @@ private:
     int& value_;
     int number_;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
     bool shown_;
 };
 
@@ -1311,7 +1331,10 @@ private:
     int& value_;
     int number_;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
     bool shown_;
 };
 
@@ -1771,7 +1794,10 @@ private:
 
     int& value_;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
     bool addOnTabClose(std::function<void(int)> f) override {
         if (!on_closed_) {
             on_closed_ = std::move(f);
@@ -2027,6 +2053,112 @@ private:
 
     float shown_offset_ = 0;
     float grab_ = 0;
+};
+
+class Grid : public Node {
+public:
+    const char* type() const override { return "grid"; }
+
+    bool stretches() const override { return true; }
+
+    void measure(const TextStyle& style) override {
+        Node::measure(style);
+        std::vector<Node*> shown = visible();
+        std::size_t count = columnCount();
+        std::vector<float> widths(count, 0);
+        for (std::size_t i = 0; i < shown.size(); ++i) widths[i % count] = std::max(widths[i % count], shown[i]->natural_width);
+        float width = 0;
+        for (std::size_t c = 0; c < count; ++c) {
+            const Track* t = track(c);
+            width += t && t->unit == Track::Unit::Px ? t->value : widths[c];
+        }
+        Edges pad = padding();
+        rect.width = width + columnGap() * static_cast<float>(count > 0 ? count - 1 : 0) + pad.left + pad.right;
+        rect.height = rowsHeight(shown, widths) + pad.top + pad.bottom;
+    }
+
+    float heightFor(float width) override {
+        Edges pad = padding();
+        std::vector<Node*> shown = visible();
+        return rowsHeight(shown, columnWidths(width - pad.left - pad.right)) + pad.top + pad.bottom;
+    }
+
+    void place(float x, float y) override {
+        rect.x = x;
+        rect.y = y;
+        Edges pad = padding();
+        std::vector<Node*> shown = visible();
+        std::vector<float> widths = columnWidths(rect.width - pad.left - pad.right);
+        std::size_t count = widths.size();
+        float top = y + pad.top;
+        for (std::size_t start = 0; start < shown.size(); start += count) {
+            float height = 0;
+            for (std::size_t i = start; i < std::min(shown.size(), start + count); ++i) height = std::max(height, shown[i]->heightFor(widths[i - start]));
+            float left = x + pad.left;
+            for (std::size_t i = start; i < std::min(shown.size(), start + count); ++i) {
+                Node& child = *shown[i];
+                child.rect.width = widths[i - start];
+                child.rect.height = height;
+                child.place(std::round(left), std::round(top));
+                left += widths[i - start] + columnGap();
+            }
+            top += height + rowGap();
+        }
+    }
+
+private:
+    std::vector<Node*> visible() const {
+        std::vector<Node*> out;
+        for (const NodePtr& child : children)
+            if (!child->layout.hidden) out.push_back(child.get());
+        return out;
+    }
+
+    std::size_t columnCount() const { return std::max<std::size_t>(1, layout.columns.size()); }
+
+    const Track* track(std::size_t c) const { return c < layout.columns.size() ? &layout.columns[c] : nullptr; }
+
+    float columnGap() const { return std::max(0.f, resolve(layout.column_gap, -1, 0)); }
+
+    float rowGap() const { return std::max(0.f, resolve(layout.row_gap, -1, 0)); }
+
+    std::vector<float> columnWidths(float room) const {
+        std::size_t count = columnCount();
+        std::vector<float> widths(count, 0);
+        std::vector<float> natural(count, 0);
+        std::vector<Node*> shown = visible();
+        for (std::size_t i = 0; i < shown.size(); ++i) natural[i % count] = std::max(natural[i % count], shown[i]->natural_width);
+        float left = std::max(0.f, room - columnGap() * static_cast<float>(count - 1));
+        float fr = 0;
+        for (std::size_t c = 0; c < count; ++c) {
+            const Track* t = track(c);
+            if (!t || t->unit == Track::Unit::Fr) {
+                fr += t ? t->value : 1;
+                continue;
+            }
+            widths[c] = t->unit == Track::Unit::Px ? t->value : t->unit == Track::Unit::Percent ? room * t->value / 100 : natural[c];
+            left -= widths[c];
+        }
+        left = std::max(0.f, left);
+        for (std::size_t c = 0; c < count; ++c) {
+            const Track* t = track(c);
+            if (!t || t->unit == Track::Unit::Fr) widths[c] = fr > 0 ? left * (t ? t->value : 1) / fr : 0;
+        }
+        return widths;
+    }
+
+    float rowsHeight(const std::vector<Node*>& shown, const std::vector<float>& widths) const {
+        std::size_t count = widths.size();
+        float total = 0;
+        std::size_t rows = 0;
+        for (std::size_t start = 0; start < shown.size(); start += count) {
+            float height = 0;
+            for (std::size_t i = start; i < std::min(shown.size(), start + count); ++i) height = std::max(height, shown[i]->heightFor(widths[i - start]));
+            total += height;
+            ++rows;
+        }
+        return total + rowGap() * static_cast<float>(rows > 0 ? rows - 1 : 0);
+    }
 };
 
 class Root : public Box {
@@ -2341,7 +2473,10 @@ private:
     std::string label_;
     Shortcut keys_;
     std::function<void()> on_click_;
-    void addOnClick(std::function<void()> f) override { chain(on_click_, std::move(f)); }
+    bool addOnClick(std::function<void()> f) override {
+        chain(on_click_, std::move(f));
+        return true;
+    }
 };
 
 class CheckItem : public Entry {
@@ -2376,7 +2511,10 @@ public:
         if (on_change_) on_change_();
     }
 
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
 
     bool changed() const override { return value_ != shown_; }
 
@@ -2777,7 +2915,7 @@ public:
         bar_.node().pressed = false;
     }
 
-    const char* type() const override { return "combo"; }
+    const char* type() const override { return "dropdown"; }
 
     bool shades() const override { return true; }
 
@@ -3033,7 +3171,10 @@ private:
     std::vector<std::string> own_;
     std::vector<std::string>* list_;
     std::function<void()> on_change_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
     std::vector<std::string> shown_list_;
     std::vector<NodePtr> spare_;
     Part arrow_;
@@ -3318,8 +3459,14 @@ private:
     int rows_;
     std::function<void()> on_change_;
     std::function<void()> on_open_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
-    void addOnOpen(std::function<void()> f) override { chain(on_open_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
+    bool addOnOpen(std::function<void()> f) override {
+        chain(on_open_, std::move(f));
+        return true;
+    }
     std::vector<std::string> shown_list_;
     std::vector<NodePtr> spare_;
     ScrollBar bar_;
@@ -3726,8 +3873,14 @@ private:
     int visible_;
     std::function<void()> on_change_;
     std::function<void()> on_open_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
-    void addOnOpen(std::function<void()> f) override { chain(on_open_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
+    bool addOnOpen(std::function<void()> f) override {
+        chain(on_open_, std::move(f));
+        return true;
+    }
     std::vector<TreeNode> shown_items_;
     std::vector<TreeNode> flat_from_;
     std::vector<Row> rows_;
@@ -4332,8 +4485,14 @@ private:
     int visible_;
     std::function<void()> on_change_;
     std::function<void()> on_open_;
-    void addOnChange(std::function<void()> f) override { chain(on_change_, std::move(f)); }
-    void addOnOpen(std::function<void()> f) override { chain(on_open_, std::move(f)); }
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
+    bool addOnOpen(std::function<void()> f) override {
+        chain(on_open_, std::move(f));
+        return true;
+    }
     Rows shown_rows_;
     Rows sorted_from_;
     std::vector<int> order_;
@@ -4467,7 +4626,19 @@ public:
 
     bool isOpen() const { return open_ && isEnabled(); }
 
-    void dismiss() { open_ = false; }
+    void dismiss() {
+        if (request_) {
+            std::function<void()> ask = request_;
+            ask();
+            return;
+        }
+        open_ = false;
+    }
+
+    bool addOnClose(std::function<void()> f) override {
+        chain(request_, std::move(f));
+        return true;
+    }
 
     void setOpen(bool open) { open_ = open; }
 
@@ -4621,6 +4792,7 @@ private:
     bool& open_;
     std::vector<LabelPart> title_parts_;
     std::function<void()> on_close_;
+    std::function<void()> request_;
     Part backdrop_;
     Part title_;
     DialogClose close_;
@@ -4726,20 +4898,24 @@ public:
         if (Node* child = widget()) child->setClosable(std::move(on_close));
     }
 
-    void addOnClick(std::function<void()> f) override {
-        if (Node* child = widget()) child->addOnClick(std::move(f));
+    bool addOnClick(std::function<void()> f) override {
+        Node* child = widget();
+        return child && child->addOnClick(std::move(f));
     }
 
-    void addOnChange(std::function<void()> f) override {
-        if (Node* child = widget()) child->addOnChange(std::move(f));
+    bool addOnChange(std::function<void()> f) override {
+        Node* child = widget();
+        return child && child->addOnChange(std::move(f));
     }
 
-    void addOnSubmit(std::function<void()> f) override {
-        if (Node* child = widget()) child->addOnSubmit(std::move(f));
+    bool addOnSubmit(std::function<void()> f) override {
+        Node* child = widget();
+        return child && child->addOnSubmit(std::move(f));
     }
 
-    void addOnOpen(std::function<void()> f) override {
-        if (Node* child = widget()) child->addOnOpen(std::move(f));
+    bool addOnOpen(std::function<void()> f) override {
+        Node* child = widget();
+        return child && child->addOnOpen(std::move(f));
     }
 
     void setShortcut(const std::string& keys) override {
@@ -4885,6 +5061,25 @@ bool present(const Node& node, const Node* target) {
 
 class ContextMenu : public Wrapper {
 public:
+    explicit ContextMenu(std::string target_id) : Wrapper(nullptr), target(std::move(target_id)) {
+        NodePtr placeholder(new Node());
+        placeholder->layout.hidden = true;
+        children.push_back(std::move(placeholder));
+        auto menu = std::make_unique<Menu>(std::string());
+        menu->context = true;
+        menu_ = menu.get();
+        addChild(*this, std::move(menu));
+    }
+
+    std::string target;
+
+    void adopt(NodePtr widget) {
+        for (std::size_t i = 2; i < children.size(); ++i) addChild(*menu_, std::move(children[i]));
+        children.resize(2);
+        children[0] = std::move(widget);
+        target.clear();
+    }
+
     ContextMenu(NodePtr widget, std::vector<NodePtr> entries) : Wrapper(std::move(widget)) {
         auto menu = std::make_unique<Menu>(std::string());
         menu->context = true;
@@ -4970,11 +5165,144 @@ void collectDialogs(Node& node, std::vector<Node*>& out, bool blocked) {
     for (const NodePtr& child : node.children) collectDialogs(*child, out, inner);
 }
 
+class RadioGroup : public Box {
+public:
+    RadioGroup() : Box("radiogroup", false) {}
+
+    void build() {
+        children.clear();
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            children.push_back(std::make_unique<Radio>(items[i], value, static_cast<int>(i), nullptr));
+            if (on_change_) children.back()->addOnChange([this] { on_change_(); });
+        }
+        built_ = items;
+    }
+
+    bool stale() const { return built_ != items; }
+
+    bool addOnChange(std::function<void()> f) override {
+        bool first = !on_change_;
+        chain(on_change_, std::move(f));
+        if (first)
+            for (const NodePtr& child : children) child->addOnChange([this] { on_change_(); });
+        return true;
+    }
+
+    int value = 0;
+    std::vector<std::string> items;
+
+private:
+    std::vector<std::string> built_;
+    std::function<void()> on_change_;
+};
+
+class SideBar;
+
+class SideButton : public Button {
+public:
+    SideButton(SideBar& owner, int index, NodePtr icon, std::string text);
+
+    bool checked() const override;
+
+    void click() override;
+
+    bool key(const Event& e, Window& window) override;
+
+    Node* focusTarget() override { return std::exchange(target_, nullptr); }
+
+private:
+    SideBar& owner_;
+    int index_;
+    Node* target_ = nullptr;
+};
+
+class SideBar : public Box {
+public:
+    SideBar() : Box("sidebar", false) {}
+
+    void build() {
+        children.clear();
+        for (std::size_t i = 0; i < items.size(); ++i) children.push_back(std::make_unique<SideButton>(*this, static_cast<int>(i), items[i].icon.empty() ? NodePtr{} : icon(items[i].icon), items[i].label));
+        built_ = items.size();
+    }
+
+    void choose(int index) {
+        if (index < 0 || index >= static_cast<int>(children.size()) || index == value) return;
+        value = index;
+        if (on_change_) on_change_();
+    }
+
+    Node* move(int from, int direction) {
+        int next = from + direction;
+        if (next < 0 || next >= static_cast<int>(children.size())) return nullptr;
+        choose(next);
+        return children[static_cast<std::size_t>(next)].get();
+    }
+
+    bool addOnChange(std::function<void()> f) override {
+        chain(on_change_, std::move(f));
+        return true;
+    }
+
+    bool changed() const override { return value != shown_ || Box::changed(); }
+
+    void synced() override {
+        shown_ = value;
+        Box::synced();
+    }
+
+    int value = 0;
+    std::vector<SidebarItem> items;
+
+private:
+    std::size_t built_ = 0;
+    int shown_ = -1;
+    std::function<void()> on_change_;
+};
+
+SideButton::SideButton(SideBar& owner, int index, NodePtr icon, std::string text) : Button(std::move(icon), {[text] { return text; }}, nullptr), owner_(owner), index_(index) {}
+
+bool SideButton::checked() const { return owner_.value == index_; }
+
+void SideButton::click() { owner_.choose(index_); }
+
+bool SideButton::key(const Event& e, Window& window) {
+    if (!disabled && !e.ctrl && !e.alt && (e.key == Key::Up || e.key == Key::Down)) {
+        target_ = owner_.move(index_, e.key == Key::Up ? -1 : 1);
+        return true;
+    }
+    return Button::key(e, window);
+}
+
+Node* parentOf(Node& node, const Node* target, std::size_t& slot) {
+    for (std::size_t i = 0; i < node.children.size(); ++i) {
+        if (node.children[i].get() == target) {
+            slot = i;
+            return &node;
+        }
+        if (Node* found = parentOf(*node.children[i], target, slot)) return found;
+    }
+    return nullptr;
+}
+
+void collectContexts(Node& node, std::vector<ContextMenu*>& out) {
+    if (auto* context = dynamic_cast<ContextMenu*>(&node); context && !context->target.empty()) out.push_back(context);
+    for (const NodePtr& child : node.children) collectContexts(*child, out);
+}
+
+Node* firstOfType(Node& node, std::string_view kind) {
+    if (node.type() == kind) return &node;
+    for (const NodePtr& child : node.children)
+        if (Node* found = firstOfType(*child, kind)) return found;
+    return nullptr;
+}
+
 }  // namespace
 
-Node::Node() = default;
+Node::Node() { bumpTree(); }
 
 Node::~Node() {
+    bumpTree();
     if (std::shared_ptr<Link> held = link.lock()) held->node = nullptr;
 }
 
@@ -4984,12 +5312,6 @@ std::shared_ptr<Link> detail::linkTo(Node* node) {
     auto held = std::make_shared<Link>();
     held->node = node;
     node->link = held;
-    return held;
-}
-
-std::shared_ptr<Link> detail::linkNew(NodePtr node) {
-    std::shared_ptr<Link> held = linkTo(node.get());
-    if (held) held->pending = std::move(node);
     return held;
 }
 
@@ -5287,13 +5609,15 @@ void Node::setClosable(std::function<void()>) {}
 
 void Node::setDirty(bool*) {}
 
-void Node::addOnClick(std::function<void()>) {}
+bool Node::addOnClick(std::function<void()>) { return false; }
 
-void Node::addOnChange(std::function<void()>) {}
+bool Node::addOnChange(std::function<void()>) { return false; }
 
-void Node::addOnSubmit(std::function<void()>) {}
+bool Node::addOnSubmit(std::function<void()>) { return false; }
 
-void Node::addOnOpen(std::function<void()>) {}
+bool Node::addOnOpen(std::function<void()>) { return false; }
+
+bool Node::addOnClose(std::function<void()>) { return false; }
 
 bool Node::addOnPick(std::function<void(const std::string&)>) { return false; }
 
@@ -5346,21 +5670,6 @@ int Node::wrapping() const { return -1; }
 int Node::replaceAllText(const std::string&, const std::string&, const FindOptions&) { return 0; }
 
 bool Node::visibilityChanged() const { return visible_when && shown_visible != visible_when(); }
-
-Widget Widget::visible(std::function<bool()> when) const {
-    if (Node* n = node()) n->visible_when = std::move(when);
-    return *this;
-}
-
-NodePtr&& NodePtr::visible(std::function<bool()> when) && {
-    if (*this) (*this)->visible_when = std::move(when);
-    return std::move(*this);
-}
-
-Widget Widget::enabled(std::function<bool()> when) const {
-    if (Node* n = node()) setEnabledWhen(*n, std::move(when));
-    return *this;
-}
 
 void Node::setShortcut(const std::string&) {}
 
@@ -5426,248 +5735,285 @@ void detail::addChild(Node& parent, NodePtr child) {
     if (child) parent.children.push_back(std::move(child));
 }
 
-NodePtr column(std::vector<NodePtr> children) {
-    NodePtr node = makeColumn();
-    for (NodePtr& child : children) addChild(*node, std::move(child));
-    return node;
+void detail::setId(Node& node, const std::string& name) {
+    if (!node.id.empty()) node.names.erase(std::remove(node.names.begin(), node.names.end(), "#" + node.id), node.names.end());
+    node.id = name;
+    if (!name.empty()) node.names.push_back("#" + name);
+    bumpTree();
 }
 
-NodePtr row(std::vector<NodePtr> children) {
-    NodePtr node = makeRow();
-    for (NodePtr& child : children) addChild(*node, std::move(child));
-    return node;
+void detail::addClasses(Node& node, const std::string& names) {
+    std::string name;
+    for (char c : names + " ") {
+        if (c != ' ') {
+            name += c;
+        } else if (!name.empty()) {
+            node.names.push_back(name[0] == '.' ? name.substr(1) : name);
+            name.clear();
+        }
+    }
 }
 
-NodePtr detail::makeContextMenu(NodePtr widget, std::vector<NodePtr> entries) { return std::make_unique<ContextMenu>(std::move(widget), std::move(entries)); }
+void detail::applyAttrs(Node& node, const Attrs& attrs) {
+    if (attrs.id.set() && !attrs.id.str().empty()) setId(node, attrs.id.str());
+    if (attrs.cls.set()) addClasses(node, attrs.cls.str());
+}
 
-NodePtr detail::makeButton(std::vector<LabelPart> parts, std::function<void()> on_click) { return std::make_unique<Button>(nullptr, std::move(parts), std::move(on_click)); }
+namespace {
+
+template <class T>
+std::shared_ptr<T> owned(Node& node, T start) {
+    auto value = std::make_shared<T>(std::move(start));
+    node.own = value;
+    return value;
+}
+
+LabelPart textOf(const std::shared_ptr<std::string>& text) {
+    std::string* at = text.get();
+    return [at] { return *at; };
+}
+
+NodePtr iconOrNone(const Name& source) { return source.set() && !source.str().empty() ? icon(source.str()) : NodePtr{}; }
+
+template <class T>
+NodePtr done(std::unique_ptr<T> node, const Attrs& attrs) {
+    applyAttrs(*node, attrs);
+    return NodePtr(std::move(node));
+}
+
+}  // namespace
+
+NodePtr detail::makeBox(const char* type, bool row, const Attrs& attrs) {
+    if (std::string_view(type) == "grid") return done(std::make_unique<Grid>(), attrs);
+    return done(std::make_unique<Box>(type, row), attrs);
+}
+
+NodePtr detail::makeWindowPart(const char* type, const Attrs& attrs) {
+    std::string_view kind = type;
+    if (kind == "menubar") return done(std::make_unique<MenuBar>(), attrs);
+    if (kind == "titlebar") return done(std::make_unique<TitleBar>(), attrs);
+    return done(std::make_unique<Box>("statusbar", true), attrs);
+}
+
+NodePtr detail::makeLabel(std::vector<LabelPart> parts) { return std::make_unique<Label>(std::move(parts)); }
 
 NodePtr detail::makeButton(NodePtr icon, std::vector<LabelPart> parts, std::function<void()> on_click) { return std::make_unique<Button>(std::move(icon), std::move(parts), std::move(on_click)); }
-
-NodePtr checkbox(std::string label, bool& value) {
-    NodePtr node = std::make_unique<Checkbox>(std::move(label), value);
-    node->values.flag = &value;
-    return node;
-}
-
-NodePtr tree(int& selected, std::vector<TreeNode>& items, int rows, std::function<void()> on_change, std::function<void()> on_open) {
-    return std::make_unique<Tree>(selected, &items, std::vector<TreeNode>(), rows, std::move(on_change), std::move(on_open));
-}
-
-NodePtr tree(int& selected, const std::vector<TreeNode>& items, int rows, std::function<void()> on_change, std::function<void()> on_open) {
-    return std::make_unique<Tree>(selected, nullptr, items, rows, std::move(on_change), std::move(on_open));
-}
-
-NodePtr tree(int& selected, std::vector<TreeNode>&& items, int rows, std::function<void()> on_change, std::function<void()> on_open) {
-    return std::make_unique<Tree>(selected, nullptr, std::move(items), rows, std::move(on_change), std::move(on_open));
-}
-
-NodePtr table(int& selected, std::vector<std::string> columns, std::vector<std::vector<std::string>>& rows, int visible, std::function<void()> on_change, std::function<void()> on_open) {
-    return std::make_unique<Table>(selected, std::move(columns), &rows, Table::Rows(), visible, std::move(on_change), std::move(on_open));
-}
-
-NodePtr table(int& selected, std::vector<std::string> columns, const std::vector<std::vector<std::string>>& rows, int visible, std::function<void()> on_change, std::function<void()> on_open) {
-    return std::make_unique<Table>(selected, std::move(columns), nullptr, rows, visible, std::move(on_change), std::move(on_open));
-}
-
-NodePtr table(int& selected, std::vector<std::string> columns, std::vector<std::vector<std::string>>&& rows, int visible, std::function<void()> on_change, std::function<void()> on_open) {
-    return std::make_unique<Table>(selected, std::move(columns), nullptr, std::move(rows), visible, std::move(on_change), std::move(on_open));
-}
-
-NodePtr detail::makeCollapse(std::vector<LabelPart> title, NodePtr content, bool* open) { return std::make_unique<Collapse>(nullptr, std::move(title), std::move(content), open); }
-
-NodePtr detail::makeCollapse(NodePtr icon, std::vector<LabelPart> title, NodePtr content, bool* open) { return std::make_unique<Collapse>(std::move(icon), std::move(title), std::move(content), open); }
-
-NodePtr makeSplitter(NodePtr first, NodePtr second, bool vertical, float* ratio) { return std::make_unique<Splitter>(std::move(first), std::move(second), vertical, ratio); }
-
-NodePtr hsplit(NodePtr first, NodePtr second) { return makeSplitter(std::move(first), std::move(second), false, nullptr); }
-
-NodePtr hsplit(NodePtr first, NodePtr second, float& ratio) { return makeSplitter(std::move(first), std::move(second), false, &ratio); }
-
-NodePtr vsplit(NodePtr first, NodePtr second) { return makeSplitter(std::move(first), std::move(second), true, nullptr); }
-
-NodePtr vsplit(NodePtr first, NodePtr second, float& ratio) { return makeSplitter(std::move(first), std::move(second), true, &ratio); }
-
-NodePtr toggle(std::string label, bool& value, std::function<void()> on_change) {
-    NodePtr node = std::make_unique<Switch>(std::move(label), value, std::move(on_change));
-    node->values.flag = &value;
-    return node;
-}
-
-NodePtr toggle(NodePtr icon, std::string label, bool& value, std::function<void()> on_change) {
-    auto node = std::make_unique<Switch>(std::move(label), value, std::move(on_change));
-    node->setIcon(std::move(icon));
-    node->values.flag = &value;
-    return node;
-}
-
-NodePtr radio(std::string label, int& value, int number, std::function<void()> on_change) { return std::make_unique<Radio>(std::move(label), value, number, std::move(on_change)); }
-
-NodePtr radio(int& value, int number, NodePtr content, std::function<void()> on_change) { return std::make_unique<RadioItem>(value, number, std::move(content), std::move(on_change)); }
-
-NodePtr combo(int& selected, std::vector<std::string>& list, std::function<void()> on_change) {
-    NodePtr node = std::make_unique<ComboBox>(selected, &list, std::vector<std::string>(), std::move(on_change));
-    node->values.index = &selected;
-    return node;
-}
-
-NodePtr combo(int& selected, const std::vector<std::string>& list, std::function<void()> on_change) {
-    NodePtr node = std::make_unique<ComboBox>(selected, nullptr, list, std::move(on_change));
-    node->values.index = &selected;
-    return node;
-}
-
-NodePtr combo(int& selected, std::vector<std::string>&& list, std::function<void()> on_change) {
-    NodePtr node = std::make_unique<ComboBox>(selected, nullptr, std::move(list), std::move(on_change));
-    node->values.index = &selected;
-    return node;
-}
-
-NodePtr detail::makeSlider(std::function<double()> get, std::function<void(double)> set, std::function<double()> min, std::function<double()> max, double step, std::function<void()> on_change) {
-    std::function<double()> read = get;
-    std::function<void(double)> write = set;
-    NodePtr node = std::make_unique<SliderBox>(std::move(get), std::move(set), std::move(min), std::move(max), step, std::move(on_change));
-    node->values.get_number = std::move(read);
-    node->values.set_number = std::move(write);
-    return node;
-}
-
-NodePtr detail::makeProgress(std::function<double()> get, std::function<double()> min, std::function<double()> max) {
-    return std::make_unique<Progress>(std::move(get), std::move(min), std::move(max));
-}
-
-NodePtr detail::makeTab(std::vector<LabelPart> parts, NodePtr content) { return std::make_unique<TabPage>(nullptr, std::move(parts), std::move(content)); }
-
-NodePtr detail::makeTab(NodePtr icon, std::vector<LabelPart> parts, NodePtr content) { return std::make_unique<TabPage>(std::move(icon), std::move(parts), std::move(content)); }
-
-NodePtr detail::makeTabs(int& value, std::vector<NodePtr> pages, std::function<void()> on_change) { return std::make_unique<Tabs>(value, std::move(pages), std::move(on_change)); }
-
-NodePtr detail::makeTabs(int& value, TabSource source, std::function<void()> on_change) { return std::make_unique<Tabs>(value, std::move(source), std::move(on_change)); }
-
-NodePtr detail::makeTabBar(int& value, TabSource source, std::function<void()> on_change) { return std::make_unique<Tabs>(value, std::move(source), std::move(on_change), TabsMode::BarOnly); }
-
-NodePtr detail::makePages(int& value, std::vector<NodePtr> pages) { return std::make_unique<Tabs>(value, std::move(pages), nullptr, TabsMode::PagesOnly); }
-
-NodePtr detail::makePages(int& value, TabSource source) { return std::make_unique<Tabs>(value, std::move(source), nullptr, TabsMode::PagesOnly); }
-
-NodePtr list(int& selected, std::vector<std::string>& items, int rows, std::function<void()> on_change, std::function<void()> on_open) {
-    NodePtr node = std::make_unique<ListBox>(selected, &items, std::vector<std::string>{}, rows, std::move(on_change), std::move(on_open));
-    node->values.index = &selected;
-    return node;
-}
-
-NodePtr list(int& selected, const std::vector<std::string>& items, int rows, std::function<void()> on_change, std::function<void()> on_open) {
-    NodePtr node = std::make_unique<ListBox>(selected, nullptr, items, rows, std::move(on_change), std::move(on_open));
-    node->values.index = &selected;
-    return node;
-}
-
-NodePtr list(int& selected, std::vector<std::string>&& items, int rows, std::function<void()> on_change, std::function<void()> on_open) {
-    NodePtr node = std::make_unique<ListBox>(selected, nullptr, std::move(items), rows, std::move(on_change), std::move(on_open));
-    node->values.index = &selected;
-    return node;
-}
 
 NodePtr detail::makeDialog(bool& open, std::vector<LabelPart> title, NodePtr content, std::function<void()> on_close) {
     return std::make_unique<DialogBox>(open, std::move(title), std::move(content), std::move(on_close));
 }
 
-Dialog detail::makeOwnedDialog(std::vector<LabelPart> title, NodePtr content, std::function<void()> on_close) {
-    auto open = std::make_shared<bool>(false);
-    NodePtr node = std::make_unique<DialogBox>(*open, std::move(title), std::move(content), std::move(on_close));
-    node->own = open;
-    return Dialog(linkNew(std::move(node)));
+NodePtr detail::makeTitleBar() { return std::make_unique<TitleBar>(); }
+
+NodePtr detail::makeStatusBar() { return std::make_unique<Box>("statusbar", true); }
+
+NodePtr detail::makeMenu(const Attrs& attrs, const Name& label, bool) { return done(std::make_unique<Menu>(label.str()), attrs); }
+
+NodePtr detail::makeContextMenu(const Attrs& attrs, std::string target) { return done(std::make_unique<ContextMenu>(std::move(target)), attrs); }
+
+NodePtr hsplit(Attrs attrs, NodePtr first, NodePtr second) { return done(std::make_unique<Splitter>(std::move(first), std::move(second), false, nullptr), attrs); }
+
+NodePtr vsplit(Attrs attrs, NodePtr first, NodePtr second) { return done(std::make_unique<Splitter>(std::move(first), std::move(second), true, nullptr), attrs); }
+
+NodePtr spacer() { return std::make_unique<Spacer>(); }
+
+NodePtr separator() { return std::make_unique<Separator>(); }
+
+NodePtr collapse(Attrs attrs, Name label, bool open, NodePtr child) {
+    struct Data {
+        bool open;
+        std::string title;
+    };
+    auto data = std::make_shared<Data>(Data{open, label.str()});
+    std::string* title = &data->title;
+    auto node = std::make_unique<Collapse>(nullptr, std::vector<LabelPart>{[title] { return *title; }}, std::move(child), &data->open);
+    node->own = data;
+    node->values.flag = &data->open;
+    node->values.text = title;
+    return done(std::move(node), attrs);
 }
 
-Floating floating(NodePtr content) {
-    auto open = std::make_shared<bool>(false);
-    auto box = std::make_unique<DialogBox>(*open, std::vector<LabelPart>{}, std::move(content), nullptr);
-    box->makeFloating();
-    NodePtr node = std::move(box);
-    node->own = open;
-    return Floating(linkNew(std::move(node)));
+NodePtr pages(Attrs attrs, std::vector<NodePtr> items, int index) {
+    auto value = std::make_shared<int>(index);
+    auto node = std::make_unique<Tabs>(*value, std::move(items), nullptr, TabsMode::PagesOnly);
+    node->own = value;
+    node->values.index = value.get();
+    return done(std::move(node), attrs);
+}
+
+NodePtr label(Attrs attrs, Name text) {
+    auto value = std::make_shared<std::string>(text.str());
+    auto node = std::make_unique<Label>(std::vector<LabelPart>{textOf(value)});
+    node->own = value;
+    node->values.text = value.get();
+    return done(std::move(node), attrs);
+}
+
+NodePtr image(Attrs attrs, const std::string& path) {
+    auto value = std::make_shared<std::string>(path);
+    auto node = std::make_unique<ImageView>(path, value.get());
+    node->own = value;
+    node->values.text = value.get();
+    return done(std::move(node), attrs);
+}
+
+NodePtr progress(Attrs attrs, double min, double max) {
+    auto value = std::make_shared<double>(min);
+    double* at = value.get();
+    auto node = std::make_unique<Progress>([at] { return *at; }, [min] { return min; }, [max] { return max; });
+    node->own = value;
+    node->values.get_number = [at] { return *at; };
+    node->values.set_number = [at, min, max](double next) { *at = std::clamp(next, std::min(min, max), std::max(min, max)); };
+    return done(std::move(node), attrs);
+}
+
+NodePtr button(ButtonAttrs attrs, Name label, Name source) {
+    auto value = std::make_shared<std::string>(label.str());
+    auto node = std::make_unique<Button>(iconOrNone(source), std::vector<LabelPart>{textOf(value)}, nullptr);
+    node->own = value;
+    node->values.text = value.get();
+    applyAttrs(*node, Attrs{attrs.id, attrs.cls});
+    if (!attrs.tooltip.set()) return NodePtr(std::move(node));
+    return wrapTip(std::move(node), attrs.tooltip.str());
+}
+
+NodePtr detail::wrapTip(NodePtr widget, std::string text) {
+    auto value = std::make_shared<std::string>(std::move(text));
+    auto tip = std::make_unique<Tooltip>(std::vector<LabelPart>{textOf(value)}, std::move(widget));
+    tip->own = value;
+    tip->values.text = value.get();
+    return NodePtr(std::move(tip));
+}
+
+NodePtr checkbox(Attrs attrs, Name text, bool checked) {
+    auto value = std::make_shared<bool>(checked);
+    auto node = std::make_unique<Checkbox>(text.str(), *value);
+    node->own = value;
+    node->values.flag = value.get();
+    return done(std::move(node), attrs);
+}
+
+NodePtr toggle(Attrs attrs, Name text, bool checked) {
+    auto value = std::make_shared<bool>(checked);
+    auto node = std::make_unique<Switch>(text.str(), *value, nullptr);
+    node->own = value;
+    node->values.flag = value.get();
+    return done(std::move(node), attrs);
+}
+
+NodePtr radio(Attrs attrs, std::vector<std::string> items, int index) {
+    auto node = std::make_unique<RadioGroup>();
+    node->value = index;
+    node->items = std::move(items);
+    node->build();
+    node->values.index = &node->value;
+    node->values.items = &node->items;
+    return done(std::move(node), attrs);
 }
 
 namespace {
 
-DialogBox* floatingBox(Node* node) {
-    auto* box = dynamic_cast<DialogBox*>(node);
-    return box && box->floating() ? box : nullptr;
-}
+struct Choices {
+    int index = 0;
+    std::vector<std::string> items;
+};
 
 }  // namespace
 
-void Floating::open() const {
-    if (DialogBox* box = floatingBox(node())) box->setOpen(true);
+NodePtr dropdown(Attrs attrs, std::vector<std::string> items, int index) {
+    auto value = std::make_shared<Choices>(Choices{index, std::move(items)});
+    auto node = std::make_unique<ComboBox>(value->index, &value->items, std::vector<std::string>(), nullptr);
+    node->own = value;
+    node->values.index = &value->index;
+    node->values.items = &value->items;
+    return done(std::move(node), attrs);
 }
 
-void Floating::close() const {
-    if (DialogBox* box = floatingBox(node())) box->setOpen(false);
+NodePtr detail::makeSlider(const Attrs& attrs, double min, double max, double value, bool integral) {
+    auto number = std::make_shared<double>(integral ? std::round(value) : value);
+    double* at = number.get();
+    auto get = [at] { return *at; };
+    auto set = [at, integral](double next) { *at = integral ? std::round(next) : next; };
+    auto node = std::make_unique<SliderBox>(get, set, [min] { return min; }, [max] { return max; }, integral ? 1 : 0, nullptr);
+    node->own = number;
+    node->values.get_number = get;
+    node->values.set_number = set;
+    return done(std::move(node), attrs);
 }
 
-bool Floating::isOpen() const {
-    DialogBox* box = floatingBox(node());
-    return box && box->flag();
+NodePtr list(Attrs attrs, std::vector<std::string> items, int index) {
+    auto value = std::make_shared<Choices>(Choices{index, std::move(items)});
+    auto node = std::make_unique<ListBox>(value->index, &value->items, std::vector<std::string>{}, 6, nullptr, nullptr);
+    node->own = value;
+    node->values.index = &value->index;
+    node->values.items = &value->items;
+    return done(std::move(node), attrs);
 }
 
-Floating Floating::at(const std::string& name, const std::string& corner) const {
-    if (DialogBox* box = floatingBox(node())) box->setAnchor(name, corner);
-    return Floating(link_);
+namespace {
+
+struct TableData {
+    int index = 0;
+    std::vector<std::vector<std::string>> rows;
+};
+
+struct TreeData {
+    int index = 0;
+    std::vector<TreeNode> nodes;
+};
+
+}  // namespace
+
+NodePtr table(Attrs attrs, std::vector<std::string> headers, std::vector<std::vector<std::string>> rows, int index) {
+    auto value = std::make_shared<TableData>(TableData{index, std::move(rows)});
+    auto node = std::make_unique<Table>(value->index, std::move(headers), &value->rows, Table::Rows(), 8, nullptr, nullptr);
+    node->own = value;
+    node->values.index = &value->index;
+    node->values.rows = &value->rows;
+    return done(std::move(node), attrs);
 }
 
-Floating Floating::modal() const {
-    if (DialogBox* box = floatingBox(node())) box->setModal(true);
-    return Floating(link_);
+NodePtr tree(Attrs attrs, std::vector<TreeNode> nodes, int index) {
+    auto value = std::make_shared<TreeData>(TreeData{index, std::move(nodes)});
+    auto node = std::make_unique<Tree>(value->index, &value->nodes, std::vector<TreeNode>(), 8, nullptr, nullptr);
+    node->own = value;
+    node->values.index = &value->index;
+    node->values.tree = &value->nodes;
+    return done(std::move(node), attrs);
 }
 
-bool Floating::accepts(const Node& node) { return floatingBox(const_cast<Node*>(&node)) != nullptr; }
-
-void Dialog::open() const {
-    if (node()) static_cast<DialogBox*>(node())->setOpen(true);
+NodePtr sidebar(Attrs attrs, std::vector<SidebarItem> items, int index) {
+    auto node = std::make_unique<SideBar>();
+    node->value = index;
+    node->items = std::move(items);
+    node->build();
+    node->values.index = &node->value;
+    node->values.sidebar = &node->items;
+    return done(std::move(node), attrs);
 }
 
-void Dialog::close() const {
-    if (node()) static_cast<DialogBox*>(node())->setOpen(false);
+NodePtr item(Attrs attrs, Name label, Name source) { return done(std::make_unique<Item>(iconOrNone(source), label.str(), std::string(), nullptr), attrs); }
+
+NodePtr checkItem(Attrs attrs, Name label, bool checked) {
+    auto value = std::make_shared<bool>(checked);
+    auto node = std::make_unique<CheckItem>(label.str(), std::string(), *value);
+    node->own = value;
+    node->values.flag = value.get();
+    return done(std::move(node), attrs);
 }
 
-bool Dialog::isOpen() const { return node() && static_cast<DialogBox*>(node())->flag(); }
-
-bool Dialog::accepts(const Node& node) {
-    auto* box = dynamic_cast<const DialogBox*>(&node);
-    return box && !box->floating();
+NodePtr dialog(Attrs attrs, Name title, NodePtr child) {
+    struct Data {
+        bool open = false;
+        std::string title;
+    };
+    auto data = std::make_shared<Data>(Data{false, title.str()});
+    std::string* text = &data->title;
+    auto node = std::make_unique<DialogBox>(data->open, std::vector<LabelPart>{[text] { return *text; }}, std::move(child), nullptr);
+    node->own = data;
+    node->values.text = text;
+    return done(std::move(node), attrs);
 }
-
-NodePtr detail::makeTooltip(std::vector<LabelPart> text, NodePtr widget) { return std::make_unique<Tooltip>(std::move(text), std::move(widget)); }
-
-NodePtr detail::makeTitleBar() { return std::make_unique<TitleBar>(); }
-
-NodePtr detail::makeMenuBar() { return std::make_unique<MenuBar>(); }
-
-NodePtr detail::makeMenu(std::string title) { return std::make_unique<Menu>(std::move(title)); }
-
-NodePtr separator() { return std::make_unique<Separator>(); }
-
-NodePtr spacer() { return std::make_unique<Spacer>(); }
-
-NodePtr item(std::string label, std::string shortcut, std::function<void()> on_click) {
-    return std::make_unique<Item>(nullptr, std::move(label), std::move(shortcut), std::move(on_click));
-}
-
-NodePtr item(std::string label, std::function<void()> on_click) { return std::make_unique<Item>(nullptr, std::move(label), std::string(), std::move(on_click)); }
-
-NodePtr item(std::string label) { return std::make_unique<Item>(nullptr, std::move(label), std::string(), nullptr); }
-
-NodePtr item(NodePtr icon, std::string label, std::string shortcut, std::function<void()> on_click) {
-    return std::make_unique<Item>(std::move(icon), std::move(label), std::move(shortcut), std::move(on_click));
-}
-
-NodePtr item(NodePtr icon, std::string label, std::function<void()> on_click) { return std::make_unique<Item>(std::move(icon), std::move(label), std::string(), std::move(on_click)); }
-
-NodePtr image(const std::string& path) { return std::make_unique<ImageView>(path, nullptr); }
-
-NodePtr image(std::string& path) { return std::make_unique<ImageView>(path, &path); }
-
-NodePtr detail::makeLabel(std::vector<LabelPart> parts) { return std::make_unique<Label>(std::move(parts)); }
 
 std::string detail::formatNumber(double value) {
     std::string text = std::to_string(value);
@@ -5676,131 +6022,6 @@ std::string detail::formatNumber(double value) {
     std::size_t last = text.find_last_not_of('0');
     text.erase(last == point ? point : last + 1);
     return text == "-0" ? "0" : text;
-}
-
-NodePtr scroll(float height, NodePtr content) { return std::make_unique<Scroll>(height, std::move(content)); }
-
-NodePtr check(std::string label, bool& value) { return check(std::move(label), std::string(), value); }
-
-NodePtr check(std::string label, std::string shortcut, bool& value) {
-    NodePtr node = std::make_unique<CheckItem>(std::move(label), std::move(shortcut), value);
-    node->values.flag = &value;
-    return node;
-}
-
-NodePtr items(std::vector<std::string>& list, std::function<void(const std::string&)> on_click) {
-    return std::make_unique<ItemList>(list, std::move(on_click));
-}
-
-NodePtr items(std::vector<std::string>& list) { return items(list, nullptr); }
-
-NodePtr&& NodePtr::icon(const std::string& source) && {
-    if (*this) (*this)->setIcon(cx::gui::icon(source));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::style(const std::string& names) && {
-    *this = cx::gui::style(names, std::move(*this));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::enabled(bool& flag) && {
-    *this = cx::gui::enabled(flag, std::move(*this));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::enabled(bool&& value) && {
-    *this = cx::gui::enabled(std::move(value), std::move(*this));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::onClick(std::function<void()> callback) && {
-    if (*this) (*this)->addOnClick(std::move(callback));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::onChange(std::function<void()> callback) && {
-    if (*this) (*this)->addOnChange(std::move(callback));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::onSubmit(std::function<void()> callback) && {
-    if (*this) (*this)->addOnSubmit(std::move(callback));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::onDrop(std::function<void(const std::vector<std::string>&)> callback) && {
-    if (*this) (*this)->on_drop = std::move(callback);
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::onOpen(std::function<void()> callback) && {
-    if (*this) (*this)->addOnOpen(std::move(callback));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::shortcut(const std::string& keys) && {
-    if (*this) (*this)->setShortcut(keys);
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::minSize(float first, float second) && {
-    if (*this) (*this)->setPaneMin(first, second);
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::collapsible(Pane pane) && {
-    if (*this) (*this)->setCollapsible(pane, nullptr);
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::collapsible(Pane pane, bool& collapsed) && {
-    if (*this) (*this)->setCollapsible(pane, &collapsed);
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::closable(std::function<void()> on_close) && {
-    if (*this) (*this)->setClosable(std::move(on_close));
-    return std::move(*this);
-}
-
-NodePtr&& NodePtr::dirty(bool& flag) && {
-    if (*this) (*this)->setDirty(&flag);
-    return std::move(*this);
-}
-
-NodePtr enabled(bool& flag, NodePtr widget) {
-    if (!widget) return widget;
-    widget->enabled_flag = &flag;
-    widget->enabled_when = nullptr;
-    return widget;
-}
-
-NodePtr enabled(bool&& value, NodePtr widget) {
-    if (!widget) return widget;
-    widget->fixed_enabled = value;
-    widget->enabled_flag = &widget->fixed_enabled;
-    widget->enabled_when = nullptr;
-    return widget;
-}
-
-void detail::setEnabledWhen(Node& node, std::function<bool()> when) {
-    node.enabled_flag = nullptr;
-    node.enabled_when = std::move(when);
-}
-
-NodePtr style(const std::string& names, NodePtr widget) {
-    if (!widget) return widget;
-    std::string name;
-    for (char c : names + " ") {
-        if (c != ' ') {
-            name += c;
-        } else if (!name.empty()) {
-            widget->names.push_back(name[0] == '.' ? name.substr(1) : name);
-            name.clear();
-        }
-    }
-    return widget;
 }
 
 namespace detail {
@@ -5964,13 +6185,28 @@ void Ui::setBoldFont(const Font& font) {
     dirty_ = true;
 }
 
-void Ui::add(NodePtr node) {
+void Ui::add(NodePtr node) { attach(std::move(node)); }
+
+void Ui::attach(NodePtr node) {
+    if (!node) return;
+    std::string_view kind = node->type();
+    if (kind == "menubar") {
+        setMenuBar(std::move(node));
+        return;
+    }
+    if (kind == "titlebar") {
+        setTitleBar(std::move(node));
+        return;
+    }
+    if (kind == "statusbar") {
+        setStatusBar(std::move(node));
+        return;
+    }
     addChild(*root_->children.front(), std::move(node));
     layout();
     dirty_ = true;
 }
 
-NodePtr detail::makeStatusBar() { return std::make_unique<Box>("statusbar", true); }
 
 void Ui::setStatusBar(NodePtr bar) {
     setHover(nullptr);
@@ -5987,41 +6223,21 @@ void Ui::setStatusBar(NodePtr bar) {
     dirty_ = true;
 }
 
-void Ui::openFile(std::function<void(const std::string&)> done) { openFile({}, std::move(done)); }
-
-void Ui::openFile(std::vector<FileFilter> filters, std::function<void(const std::string&)> done) {
-    window_.showFileDialog(FileDialog::Open, filters, "", [done = std::move(done), life = std::weak_ptr<int>(life_)](std::vector<std::string> files) {
+void Ui::showDialog(FileDialog kind, std::vector<FileFilter> filters, std::string name, std::function<void(const std::string&)> done) {
+    window_.showFileDialog(kind, filters, name, [done = std::move(done), life = std::weak_ptr<int>(life_)](std::vector<std::string> files) {
         if (life.expired()) return;
         if (done) done(files.empty() ? std::string() : files.front());
     });
 }
 
-void Ui::openFiles(std::function<void(const std::vector<std::string>&)> done) { openFiles({}, std::move(done)); }
-
-void Ui::openFiles(std::vector<FileFilter> filters, std::function<void(const std::vector<std::string>&)> done) {
-    window_.showFileDialog(FileDialog::OpenMany, filters, "", [done = std::move(done), life = std::weak_ptr<int>(life_)](std::vector<std::string> files) {
+void Ui::showDialog(FileDialog kind, std::vector<FileFilter> filters, std::string name, std::function<void(const std::vector<std::string>&)> done) {
+    window_.showFileDialog(kind, filters, name, [done = std::move(done), life = std::weak_ptr<int>(life_)](std::vector<std::string> files) {
         if (life.expired()) return;
         if (done) done(files);
     });
 }
 
-void Ui::saveFile(std::function<void(const std::string&)> done) { saveFile({}, "", std::move(done)); }
-
-void Ui::saveFile(std::string name, std::function<void(const std::string&)> done) { saveFile({}, std::move(name), std::move(done)); }
-
-void Ui::saveFile(std::vector<FileFilter> filters, std::string name, std::function<void(const std::string&)> done) {
-    window_.showFileDialog(FileDialog::Save, filters, name, [done = std::move(done), life = std::weak_ptr<int>(life_)](std::vector<std::string> files) {
-        if (life.expired()) return;
-        if (done) done(files.empty() ? std::string() : files.front());
-    });
-}
-
-void Ui::openFolder(std::function<void(const std::string&)> done) {
-    window_.showFileDialog(FileDialog::Folder, {}, "", [done = std::move(done), life = std::weak_ptr<int>(life_)](std::vector<std::string> files) {
-        if (life.expired()) return;
-        if (done) done(files.empty() ? std::string() : files.front());
-    });
-}
+void Ui::toast(const std::string& text, int milliseconds) { showToast(text, milliseconds); }
 
 void Ui::showToast(std::string text, double milliseconds) {
     if (!toasts_) toasts_ = std::make_unique<ToastLayer>();
@@ -6100,12 +6316,12 @@ void Ui::setTitleBar(NodePtr bar) {
     title_ = std::move(bar);
     if (title_) {
         using Kind = TitleButton::Kind;
-        if (title_->children.empty()) addChild(*title_, label(window_.title()));
+        if (title_->children.empty()) addChild(*title_, label({}, window_.title()));
         auto maximized = [this] { return window_.maximized(); };
         NodePtr buttons = std::make_unique<TitleButtons>();
         addChild(*buttons, std::make_unique<TitleButton>(Kind::Minimize, [this] { window_.minimize(); }, maximized));
         if (window_.resizable()) addChild(*buttons, std::make_unique<TitleButton>(Kind::Maximize, [this] { window_.toggleMaximize(); }, maximized));
-        addChild(*buttons, std::make_unique<TitleButton>(Kind::Close, [this] { close(); }, maximized));
+        addChild(*buttons, std::make_unique<TitleButton>(Kind::Close, [this] { requestClose(true); }, maximized));
         addChild(*title_, std::move(buttons));
         window_.setFrame([this](float x, float y) { return framePart(x, y); });
     } else {
@@ -6208,8 +6424,6 @@ bool Ui::checkStyle() {
     return true;
 }
 
-const std::string& Ui::styleError() const { return style_error_; }
-
 static void collectShortcutErrors(const Node& node, std::string& out) {
     out += node.shortcutError();
     for (const NodePtr& child : node.children) collectShortcutErrors(*child, out);
@@ -6226,33 +6440,16 @@ Node* Ui::findMenuShortcut(const Event& e) {
     return found;
 }
 
-const std::string& Ui::shortcutError() const {
-    shortcut_error_.clear();
-    for (const NodePtr* node : {&root_, &title_, &bar_, &status_})
-        if (*node) collectShortcutErrors(**node, shortcut_error_);
-    return shortcut_error_;
-}
 
 static void collectFontErrors(const Node& node, std::string& out) {
     out += node.fontError();
     for (const NodePtr& child : node.children) collectFontErrors(*child, out);
 }
 
-const std::string& Ui::fontError() const {
-    font_error_.clear();
-    for (const NodePtr* node : {&root_, &title_, &bar_, &status_})
-        if (*node) collectFontErrors(**node, font_error_);
-    return font_error_;
-}
 
-const std::string& Ui::iconError() const {
-    icon_error_.clear();
-    for (const NodePtr* node : {&root_, &title_, &bar_, &status_})
-        if (*node) collectIconErrors(**node, icon_error_);
-    return icon_error_;
-}
 
 void Ui::layout() {
+    resolveContexts();
     syncTabs(false);
     float top = 0;
     Size view = window_.size();
@@ -6318,9 +6515,9 @@ void Ui::layout() {
         if (!box->floating()) return;
         Rect at = root_->rect;
         if (!box->anchor().empty())
-            if (Node* target = findId(box->anchor(), nullptr, nullptr)) at = target->rect;
+            if (Node* target = lookup(box->anchor())) at = target->rect;
         const std::string& corner = box->corner();
-        if (corner != "top right" && corner != "top left" && corner != "bottom right" && corner != "bottom left") idProblem("unknown corner '" + corner + "' (use top right, top left, bottom right or bottom left)");
+        if (corner != "top right" && corner != "top left" && corner != "bottom right" && corner != "bottom left") problem("unknown corner '" + corner + "' (use top right, top left, bottom right or bottom left)");
         box->setAnchorRect(at);
     };
     for (Node* panel : floats_) {
@@ -6383,12 +6580,12 @@ Node* Ui::contextAt(float x, float y) {
 Node* Ui::contextOf(const Node* node) {
     if (!node) return nullptr;
     Node* found = !dialogs_.empty() ? wrapperOwning(*dialogs_.back(), node, false) : status_ && owns(*status_, node) ? wrapperOwning(*status_, node, false) : wrapperOwning(*root_, node, false);
-    return found && found->isEnabled() ? found : nullptr;
+    return found && found->isEnabled() && (found->children.empty() || found->children[0]->isEnabled()) ? found : nullptr;
 }
 
 bool Ui::openContext(Node* wrapper, float x, float y) {
     auto* context = dynamic_cast<ContextMenu*>(wrapper);
-    if (!context || !context->isEnabled()) return false;
+    if (!context || !context->isEnabled() || (!context->children.empty() && !context->children[0]->isEnabled())) return false;
     closePopups();
     if (pressed_) {
         pressed_->pressed = false;
@@ -6457,7 +6654,6 @@ bool Ui::syncTabs(bool run_pending) {
         rebuilt = true;
         dirty_ = true;
     }
-    if (syncPages()) rebuilt = true;
     return rebuilt;
 }
 
@@ -6889,8 +7085,8 @@ void Ui::handle(const Event& e) {
                 openContext(contextOf(focused_), focused_->rect.x, focused_->rect.y + focused_->rect.height);
                 break;
             } else if (focused_ && (listOpen() ? focused_ == popup_ : !popupOpen()) && focused_->key(e, window_)) {
-                if (Node* next = focused_->focusTarget()) setFocus(next);
-                if (focused_->opensPopup() && focused_->open) popup_ = focused_;
+                if (Node* next = focused_ ? focused_->focusTarget() : nullptr) setFocus(next);
+                if (focused_ && focused_->opensPopup() && focused_->open) popup_ = focused_;
                 revealFocus();
             } else if (e.key == Key::Tab && !e.ctrl && !e.alt && !popupOpen() && focusNext(e.shift)) {
                 break;
@@ -7164,11 +7360,7 @@ void Ui::paintInspector() {
 
 bool Ui::closed() const { return closed_; }
 
-void Ui::close() { requestClose(); }
-
-void Ui::onClose(std::function<void()> function) { on_close_ = std::move(function); }
-
-void Ui::onCloseRequest(std::function<bool()> function) { on_close_request_ = std::move(function); }
+void Ui::close() { closed_ = true; }
 
 bool Ui::requestClose(bool user) {
     if (closed_) return true;
@@ -7178,19 +7370,17 @@ bool Ui::requestClose(bool user) {
             if (!a->finished) return false;
     if (on_close_request_) {
         asking_close_ = true;
-        std::function<bool()> function = on_close_request_;
-        bool yes = function();
+        std::function<void()> function = on_close_request_;
+        function();
         asking_close_ = false;
-        if (!yes) {
-            dirty_ = true;
-            return false;
-        }
+        dirty_ = true;
+        return closed_;
     }
     closed_ = true;
     return true;
 }
 
-void Ui::ask(std::string text, std::vector<std::string> buttons, std::function<void(int picked)> done) {
+void Ui::showAsk(std::string text, std::vector<std::string> buttons, std::function<void(int)> done) {
     if (buttons.empty()) buttons.push_back("OK");
     auto a = std::make_unique<Ask>();
     Ask* ask = a.get();
@@ -7199,7 +7389,7 @@ void Ui::ask(std::string text, std::vector<std::string> buttons, std::function<v
     NodePtr row = makeRow();
     row->names.push_back("buttons");
     for (std::size_t i = 0; i < buttons.size(); ++i) {
-        NodePtr b = makeButton({[text = buttons[i]] { return text; }}, [ask, i] {
+        NodePtr b = makeButton(nullptr, {[text = buttons[i]] { return text; }}, [ask, i] {
             ask->picked = static_cast<int>(i);
             ask->open = false;
         });
@@ -7220,15 +7410,13 @@ void Ui::ask(std::string text, std::vector<std::string> buttons, std::function<v
     dirty_ = true;
 }
 
-void Ui::onDrop(std::function<void(const std::vector<std::string>&)> function) { on_drop_ = std::move(function); }
-
-std::string Ui::clipboard() const { return window_.clipboard(); }
+std::string Ui::getClipboard() const { return window_.clipboard(); }
 
 void Ui::setClipboard(const std::string& text) { window_.setClipboard(text); }
 
-std::string Ui::windowState() const { return window_.state(); }
+std::string Ui::getWindowState() const { return window_.state(); }
 
-bool Ui::restoreWindowState(const std::string& state) {
+bool Ui::setWindowState(const std::string& state) {
     bool ok = window_.restoreState(state);
     if (ok) {
         layout();
@@ -7364,15 +7552,13 @@ void Ui::tellClosed() {
         mail_.box_->alive = false;
         dropped.swap(mail_.box_->list);
     }
-    if (on_close_) {
-        std::function<void()> function = on_close_;
-        function();
-    }
+    auto states = std::move(states_);
+    states_.clear();
 }
 
 const DrawList& Ui::drawList() const { return list_; }
 
-void Ui::every(int milliseconds, std::function<void()> function) {
+void Ui::addTimer(int milliseconds, std::function<void()> function) {
     if (!function) return;
     double interval = std::max(1, milliseconds);
     timers_.push_back({interval, steadyTime() + interval, std::move(function)});
@@ -7469,39 +7655,16 @@ void Ui::run() {
 
 namespace {
 
-template <class T, class Make>
-NodePtr holding(T start, Make make) {
-    auto value = std::make_shared<T>(std::move(start));
-    NodePtr node = make(*value);
-    node->own = value;
-    return node;
+std::uint64_t& treeCounter() {
+    static std::uint64_t counter = 1;
+    return counter;
 }
 
 }  // namespace
 
-Check checkbox(std::string label) { return detail::ownedCheckbox(std::move(label), false); }
+void detail::bumpTree() { ++treeCounter(); }
 
-Check toggle(std::string label) { return detail::ownedToggle(std::move(label), false, nullptr); }
-
-Check detail::ownedCheckbox(std::string label, bool checked) {
-    return Check(linkNew(holding(checked, [&](bool& v) { return checkbox(std::move(label), v); })));
-}
-
-Check detail::ownedToggle(std::string label, bool checked, std::function<void()> on_change) {
-    return Check(linkNew(holding(checked, [&](bool& v) { return toggle(std::move(label), v, std::move(on_change)); })));
-}
-
-Check detail::ownedCheck(std::string label, std::string shortcut, bool checked) {
-    return Check(linkNew(holding(checked, [&](bool& v) { return check(std::move(label), std::move(shortcut), v); })));
-}
-
-Combo combo(std::vector<std::string> list, int index, std::function<void()> on_change) {
-    return Combo(linkNew(holding(index, [&](int& v) { return combo(v, std::move(list), std::move(on_change)); })));
-}
-
-List list(std::vector<std::string> items, int rows, std::function<void()> on_change, std::function<void()> on_open) {
-    return List(linkNew(holding(-1, [&](int& v) { return list(v, std::move(items), rows, std::move(on_change), std::move(on_open)); })));
-}
+std::uint64_t detail::treeVersion() { return treeCounter(); }
 
 struct detail::TabList {
     struct Entry {
@@ -7512,92 +7675,40 @@ struct detail::TabList {
     std::vector<std::shared_ptr<Entry>> entries;
     int index = 0;
     std::uintptr_t version = 1;
-    std::weak_ptr<TabList> self;
-    std::string pages_name;
-    std::function<bool(int)> close_request;
+    std::function<void(int)> close_request;
 };
 
-struct detail::PageList {
-    std::function<NodePtr()> make;
-    int index = -1;
-    std::weak_ptr<TabList> tabs;
-    std::vector<const void*> order;
-    std::map<const void*, NodePtr> waiting;
-    std::map<const void*, Node*> nodes;
-    std::vector<std::string> problems;
-};
-
-TabBar tabbar(std::vector<std::string> tabs) {
+NodePtr tabBar(Attrs attrs, std::vector<std::string> tabs, int index) {
     auto list = std::make_shared<TabList>();
     for (std::string& text : tabs) list->entries.push_back(std::make_shared<TabList::Entry>(TabList::Entry{std::move(text)}));
-    list->self = list;
+    list->index = index;
     TabList* at = list.get();
     TabSource source;
     source.size = [at] { return at->entries.size(); };
     source.data = [at] { return reinterpret_cast<const void*>(at->version); };
     source.make = [at](std::size_t i) -> NodePtr {
         std::shared_ptr<TabList::Entry> entry = at->entries[i];
-        NodePtr page = makeTab(nullptr, {[entry] { return entry->text; }}, nullptr);
-        page = std::move(page).closable([at, entry] {
+        auto page = std::make_unique<TabPage>(nullptr, std::vector<LabelPart>{[entry] { return entry->text; }}, nullptr);
+        page->setClosable([at, entry] {
             auto found = std::find(at->entries.begin(), at->entries.end(), entry);
             if (found == at->entries.end()) return;
             if (at->close_request) {
-                std::function<bool(int)> ask = at->close_request;
-                if (!ask(static_cast<int>(found - at->entries.begin()))) return;
-                found = std::find(at->entries.begin(), at->entries.end(), entry);
-                if (found == at->entries.end()) return;
+                std::function<void(int)> ask = at->close_request;
+                ask(static_cast<int>(found - at->entries.begin()));
+                return;
             }
             at->entries.erase(found);
             ++at->version;
-        }).dirty(entry->dirty);
+        });
+        page->setDirty(&entry->dirty);
         page->own = entry;
-        return page;
+        return NodePtr(std::move(page));
     };
-    NodePtr node = makeTabBar(at->index, std::move(source), nullptr);
+    auto node = std::make_unique<Tabs>(at->index, std::move(source), nullptr, TabsMode::BarOnly);
     node->own = list;
     node->values.index = &at->index;
     node->values.tab_list = at;
-    return TabBar(linkNew(std::move(node)));
-}
-
-Pages pages(std::function<NodePtr()> make) {
-    auto list = std::make_shared<PageList>();
-    list->make = std::move(make);
-    NodePtr node = makePages(list->index, std::vector<NodePtr>{});
-    node->values.page_list = list.get();
-    node->own = list;
-    return Pages(linkNew(std::move(node)));
-}
-
-Slider detail::ownedSlider(double min, double max, double value, bool integral, std::function<void()> on_change) {
-    auto number = std::make_shared<double>(value);
-    double* at = number.get();
-    NodePtr node = makeSlider([at] { return *at; }, [at, integral](double next) { *at = integral ? std::round(next) : next; }, [min] { return min; }, [max] { return max; }, integral ? 1 : 0, std::move(on_change));
-    node->own = number;
-    return Slider(linkNew(std::move(node)));
-}
-
-void detail::setId(Node& node, const std::string& name) {
-    if (!node.id.empty()) node.names.erase(std::remove(node.names.begin(), node.names.end(), "#" + node.id), node.names.end());
-    node.id = name;
-    if (!name.empty()) node.names.push_back("#" + name);
-}
-
-NodePtr&& NodePtr::id(const std::string& name) && {
-    if (*this) setId(**this, name);
-    return std::move(*this);
-}
-
-namespace {
-
-std::string kindOf(const Node& node) { return std::string(node.type()); }
-
-}  // namespace
-
-std::string Input::text() const { return node() && node()->values.text ? *node()->values.text : std::string(); }
-
-void Input::setText(std::string text) const {
-    if (node() && node()->values.text) *node()->values.text = std::move(text);
+    return done(std::move(node), attrs);
 }
 
 namespace {
@@ -7608,19 +7719,19 @@ void editBox(Node* node, Key key) {
 
 bool editHas(Node* node, unsigned bit) { return node && (node->editState() & bit) != 0; }
 
+TabList* tabList(Node* node) { return node ? node->values.tab_list : nullptr; }
+
+TabList::Entry* tabEntry(Node* node, int index) {
+    TabList* list = tabList(node);
+    if (!list || index < 0 || index >= static_cast<int>(list->entries.size())) return nullptr;
+    return list->entries[static_cast<std::size_t>(index)].get();
+}
+
+bool isKind(const Node* node, std::string_view kind) { return node && node->type() == kind; }
+
 }  // namespace
 
-void Input::undo() const { editBox(node(), Key::Z); }
-
-void Input::redo() const { editBox(node(), Key::Y); }
-
-void Input::cut() const { editBox(node(), Key::X); }
-
-void Input::copy() const { editBox(node(), Key::C); }
-
-void Input::paste() const { editBox(node(), Key::V); }
-
-void Input::selectAll() const { editBox(node(), Key::A); }
+TextArea::operator bool() const { return node() != nullptr; }
 
 void TextArea::undo() const { editBox(node(), Key::Z); }
 
@@ -7634,43 +7745,13 @@ void TextArea::paste() const { editBox(node(), Key::V); }
 
 void TextArea::selectAll() const { editBox(node(), Key::A); }
 
-bool Input::hasSelection() const { return editHas(node(), 1); }
-
-bool Input::canUndo() const { return editHas(node(), 2); }
-
-bool Input::canRedo() const { return editHas(node(), 4); }
-
-void Input::erase() const { editBox(node(), Key::Delete); }
-
-bool TextArea::hasSelection() const { return editHas(node(), 1); }
+std::string TextArea::getSelection() const { return node() ? node()->selection() : std::string(); }
 
 bool TextArea::canUndo() const { return editHas(node(), 2); }
 
 bool TextArea::canRedo() const { return editHas(node(), 4); }
 
-void TextArea::erase() const { editBox(node(), Key::Delete); }
-
-bool Input::find(const std::string& text, FindOptions options) const { return node() && node()->findText(text, options); }
-
 bool TextArea::find(const std::string& text, FindOptions options) const { return node() && node()->findText(text, options); }
-
-bool Input::modified() const { return editHas(node(), 8); }
-
-void Input::setModified(bool modified) const {
-    if (node()) node()->setModified(modified);
-}
-
-bool TextArea::modified() const { return editHas(node(), 8); }
-
-void TextArea::setModified(bool modified) const {
-    if (node()) node()->setModified(modified);
-}
-
-void Input::replace(const std::string& text) const {
-    if (node()) node()->replaceText(text);
-}
-
-int Input::replaceAll(const std::string& find, const std::string& with, FindOptions options) const { return node() ? node()->replaceAllText(find, with, options) : 0; }
 
 void TextArea::replace(const std::string& text) const {
     if (node()) node()->replaceText(text);
@@ -7678,120 +7759,68 @@ void TextArea::replace(const std::string& text) const {
 
 int TextArea::replaceAll(const std::string& find, const std::string& with, FindOptions options) const { return node() ? node()->replaceAllText(find, with, options) : 0; }
 
-std::string Input::selectedText() const { return node() ? node()->selection() : std::string(); }
+int TextArea::getLineCount() const { return node() ? node()->textLines() : 0; }
 
-std::string TextArea::selectedText() const { return node() ? node()->selection() : std::string(); }
+int TextArea::getCursorLine() const { return node() ? node()->caretLine() : 0; }
 
-int TextArea::lineCount() const { return node() ? node()->textLines() : 0; }
+int TextArea::getCursorColumn() const { return node() ? node()->caretColumn() : 0; }
 
-int TextArea::line() const { return node() ? node()->caretLine() : 0; }
+bool TextArea::goToLine(int line) const { return node() && node()->moveToLine(line); }
 
-int TextArea::column() const { return node() ? node()->caretColumn() : 0; }
-
-bool TextArea::goToLine(int n) const { return node() && node()->moveToLine(n); }
-
-void TextArea::setWrap(bool on) const {
+void TextArea::setWordWrap(bool on) const {
     if (node()) node()->setWrapping(on);
 }
-
-bool TextArea::wraps() const { return node() && node()->wrapping() == 1; }
-
-void TextArea::setZoom(int percent) const {
-    if (node()) node()->setZoomPercent(percent);
-}
-
-int TextArea::zoom() const { return node() ? node()->zoomPercent() : 0; }
 
 void TextArea::setFont(const std::string& family) const {
     if (node()) node()->setFontFamily(family);
 }
 
-std::string TextArea::font() const { return node() ? node()->fontFamily() : ""; }
-
 void TextArea::setFontSize(int size) const {
     if (node()) node()->setFontPixels(size);
 }
 
-int TextArea::fontSize() const { return node() ? node()->fontPixels() : 0; }
+Input::operator bool() const { return node() != nullptr; }
+
+void Input::undo() const { editBox(node(), Key::Z); }
+
+void Input::redo() const { editBox(node(), Key::Y); }
+
+void Input::cut() const { editBox(node(), Key::X); }
+
+void Input::copy() const { editBox(node(), Key::C); }
+
+void Input::paste() const { editBox(node(), Key::V); }
+
+void Input::selectAll() const { editBox(node(), Key::A); }
+
+std::string Input::getSelection() const { return node() ? node()->selection() : std::string(); }
+
+bool Input::canUndo() const { return editHas(node(), 2); }
+
+bool Input::canRedo() const { return editHas(node(), 4); }
+
+bool Input::find(const std::string& text, FindOptions options) const { return node() && node()->findText(text, options); }
+
+void Input::replace(const std::string& text) const {
+    if (node()) node()->replaceText(text);
+}
+
+int Input::replaceAll(const std::string& find, const std::string& with, FindOptions options) const { return node() ? node()->replaceAllText(find, with, options) : 0; }
 
 void Input::setFont(const std::string& family) const {
     if (node()) node()->setFontFamily(family);
 }
 
-std::string Input::font() const { return node() ? node()->fontFamily() : ""; }
-
 void Input::setFontSize(int size) const {
     if (node()) node()->setFontPixels(size);
 }
 
-int Input::fontSize() const { return node() ? node()->fontPixels() : 0; }
+TabBar::operator bool() const { return node() != nullptr; }
 
-bool Input::accepts(const Node& node) { return node.values.text && kindOf(node) == "input"; }
-
-std::string TextArea::text() const { return node() && node()->values.text ? *node()->values.text : std::string(); }
-
-void TextArea::setText(std::string text) const {
-    if (node() && node()->values.text) *node()->values.text = std::move(text);
-}
-
-bool TextArea::accepts(const Node& node) { return node.values.text && kindOf(node) == "textarea"; }
-
-bool Check::checked() const { return node() && node()->values.flag && *node()->values.flag; }
-
-void Check::setChecked(bool checked) const {
-    if (node() && node()->values.flag) *node()->values.flag = checked;
-}
-
-bool Check::accepts(const Node& node) { return node.values.flag != nullptr; }
-
-int Combo::index() const { return node() && node()->values.index ? *node()->values.index : -1; }
-
-void Combo::setIndex(int index) const {
-    if (node() && node()->values.index) *node()->values.index = index;
-}
-
-bool Combo::accepts(const Node& node) { return node.values.index && kindOf(node) == "combo"; }
-
-int List::index() const { return node() && node()->values.index ? *node()->values.index : -1; }
-
-void List::setIndex(int index) const {
-    if (node() && node()->values.index) *node()->values.index = index;
-}
-
-bool List::accepts(const Node& node) { return node.values.index && kindOf(node) == "list"; }
-
-double Slider::value() const { return node() && node()->values.get_number ? node()->values.get_number() : 0; }
-
-void Slider::setValue(double value) const {
-    if (node() && node()->values.set_number) node()->values.set_number(value);
-}
-
-bool Slider::accepts(const Node& node) { return node.values.get_number && kindOf(node) == "slider"; }
-
-double Spin::value() const { return node() && node()->values.get_number ? node()->values.get_number() : 0; }
-
-void Spin::setValue(double value) const {
-    if (node() && node()->values.set_number) node()->values.set_number(value);
-}
-
-bool Spin::accepts(const Node& node) { return node.values.get_number && kindOf(node) == "spin"; }
-
-namespace {
-
-TabList* tabList(Node* node) { return node ? node->values.tab_list : nullptr; }
-
-TabList::Entry* tabEntry(Node* node, int index) {
-    TabList* list = tabList(node);
-    if (!list || index < 0 || index >= static_cast<int>(list->entries.size())) return nullptr;
-    return list->entries[static_cast<std::size_t>(index)].get();
-}
-
-}  // namespace
-
-void TabBar::add(std::string text) const {
+void TabBar::add(std::string title) const {
     TabList* list = tabList(node());
     if (!list) return;
-    list->entries.push_back(std::make_shared<TabList::Entry>(TabList::Entry{std::move(text)}));
+    list->entries.push_back(std::make_shared<TabList::Entry>(TabList::Entry{std::move(title)}));
     list->index = static_cast<int>(list->entries.size()) - 1;
     ++list->version;
 }
@@ -7801,8 +7830,10 @@ void TabBar::remove(int index) const {
     if (!tabEntry(node(), index)) return;
     list->entries.erase(list->entries.begin() + index);
     int count = static_cast<int>(list->entries.size());
-    if (list->index > index) --list->index;
-    else if (list->index == index) list->index = std::max(0, std::min(index, count - 1));
+    if (list->index > index)
+        --list->index;
+    else if (list->index == index)
+        list->index = std::max(0, std::min(index, count - 1));
     ++list->version;
 }
 
@@ -7810,43 +7841,25 @@ void TabBar::close(int index) const {
     if (tabEntry(node(), index)) static_cast<Tabs*>(node())->requestClose(index);
 }
 
-int TabBar::index() const {
-    TabList* list = tabList(node());
-    return list && !list->entries.empty() ? list->index : -1;
-}
-
-void TabBar::setIndex(int index) const {
-    if (tabEntry(node(), index)) tabList(node())->index = index;
-}
-
-int TabBar::size() const {
+int TabBar::getCount() const {
     TabList* list = tabList(node());
     return list ? static_cast<int>(list->entries.size()) : 0;
 }
 
-std::string TabBar::text(int index) const {
+std::string TabBar::getTitle(int index) const {
     TabList::Entry* entry = tabEntry(node(), index);
     return entry ? entry->text : std::string();
 }
 
-void TabBar::setText(int index, std::string text) const {
-    if (TabList::Entry* entry = tabEntry(node(), index)) entry->text = std::move(text);
+void TabBar::setTitle(int index, std::string title) const {
+    if (TabList::Entry* entry = tabEntry(node(), index)) entry->text = std::move(title);
 }
 
 void TabBar::setDirty(int index, bool dirty) const {
     if (TabList::Entry* entry = tabEntry(node(), index)) entry->dirty = dirty;
 }
 
-void TabBar::onCloseRequest(std::function<bool(int)> function) const {
-    if (TabList* list = tabList(node())) list->close_request = std::move(function);
-}
-
-bool TabBar::dirty(int index) const {
-    TabList::Entry* entry = tabEntry(node(), index);
-    return entry && entry->dirty;
-}
-
-std::string TabBar::data(int index) const {
+std::string TabBar::getData(int index) const {
     TabList::Entry* entry = tabEntry(node(), index);
     return entry ? entry->data : std::string();
 }
@@ -7855,254 +7868,467 @@ void TabBar::setData(int index, std::string data) const {
     if (TabList::Entry* entry = tabEntry(node(), index)) entry->data = std::move(data);
 }
 
-bool TabBar::accepts(const Node& node) { return node.values.tab_list != nullptr; }
+Pages::operator bool() const { return node() != nullptr; }
 
-TabBar TabBar::pages(const std::string& name) const {
-    if (TabList* list = tabList(node())) list->pages_name = name;
-    return TabBar(link_);
+int Pages::getCurrent() const {
+    auto* tabs = static_cast<Tabs*>(node());
+    return tabs ? tabs->current() : -1;
+}
+
+int Pages::getCount() const {
+    auto* tabs = static_cast<Tabs*>(node());
+    return tabs ? tabs->count() : 0;
+}
+
+void Pages::add(NodePtr page) const {
+    auto* tabs = static_cast<Tabs*>(node());
+    if (!tabs) return;
+    tabs->putPages([&] {
+        std::vector<NodePtr> one;
+        one.push_back(std::move(page));
+        return one;
+    }());
+    bumpTree();
+    if (ui_) ui_->dirty_ = true;
+}
+
+void Pages::remove(int index) const {
+    auto* tabs = static_cast<Tabs*>(node());
+    if (!tabs || index < 0 || index >= tabs->count()) return;
+    std::vector<NodePtr> all = tabs->takePages();
+    if (ui_) ui_->forget(all[static_cast<std::size_t>(index)].get());
+    all.erase(all.begin() + index);
+    int current = tabs->current();
+    tabs->putPages(std::move(all));
+    if (node()->values.index) {
+        int& value = *node()->values.index;
+        int count = tabs->count();
+        if (value > index)
+            --value;
+        else if (value == index)
+            value = count == 0 ? -1 : std::min(index, count - 1);
+        (void)current;
+    }
+    if (ui_) ui_->dirty_ = true;
+}
+
+TextArea Pages::findTextarea(int index) const {
+    auto* tabs = static_cast<Tabs*>(node());
+    if (!tabs || index < 0 || index >= tabs->count()) return TextArea();
+    Node* found = firstOfType(*tabs->children[static_cast<std::size_t>(index) + 1], "textarea");
+    if (!found && ui_) ui_->problem("page " + std::to_string(index) + " of '" + node()->id + "' has no textarea");
+    return TextArea(linkTo(found));
+}
+
+TextArea Pages::findTextarea(std::nullptr_t) const { return findTextarea(getCurrent()); }
+
+void Ui::problem(const std::string& message) const {
+    if (std::find(problems_.begin(), problems_.end(), message) == problems_.end()) problems_.push_back(message);
 }
 
 namespace {
 
-Node* pageFor(PageList& list, const void* key) {
-    auto found = list.nodes.find(key);
-    if (found != list.nodes.end()) return found->second;
-    NodePtr page = list.make ? list.make() : NodePtr{};
-    if (!page) page = makeColumn();
-    Node* raw = page.get();
-    list.waiting[key] = std::move(page);
-    list.nodes[key] = raw;
-    return raw;
+void collectIdMap(Node& node, std::unordered_map<std::string, Node*>& map, std::vector<std::string>& twice) {
+    if (!node.id.empty()) {
+        auto [it, fresh] = map.emplace(node.id, &node);
+        if (!fresh && it->second != &node && std::find(twice.begin(), twice.end(), node.id) == twice.end()) twice.push_back(node.id);
+    }
+    for (const NodePtr& child : node.children) collectIdMap(*child, map, twice);
 }
 
 }  // namespace
 
-Node* detail::pageAt(Node* pages, int index, const char* kind, bool (*accepts)(const Node&)) {
-    PageList* list = pages ? pages->values.page_list : nullptr;
-    std::shared_ptr<TabList> tabs = list ? list->tabs.lock() : nullptr;
-    if (!tabs || index < 0 || index >= static_cast<int>(tabs->entries.size())) return nullptr;
-    Node* page = pageFor(*list, tabs->entries[static_cast<std::size_t>(index)].get());
-    if (kind && accepts && !accepts(*page)) {
-        std::string problem = "page " + std::to_string(index) + " of '" + pages->id + "' is a " + page->type() + ", not a " + kind;
-        if (std::find(list->problems.begin(), list->problems.end(), problem) == list->problems.end()) list->problems.push_back(problem);
-        return nullptr;
-    }
-    return page;
-}
-
-int detail::pageIndex(Node* pages) {
-    PageList* list = pages ? pages->values.page_list : nullptr;
-    std::shared_ptr<TabList> tabs = list ? list->tabs.lock() : nullptr;
-    return tabs && !tabs->entries.empty() ? tabs->index : -1;
-}
-
-int detail::pageCount(Node* pages) {
-    PageList* list = pages ? pages->values.page_list : nullptr;
-    std::shared_ptr<TabList> tabs = list ? list->tabs.lock() : nullptr;
-    return tabs ? static_cast<int>(tabs->entries.size()) : 0;
-}
-
-bool Pages::accepts(const Node& node) { return node.values.page_list != nullptr; }
-
-namespace {
-
-void collectIds(Node& node, const std::string& name, std::vector<Node*>& out) {
-    if (!name.empty() && std::find(node.names.begin(), node.names.end(), "#" + name) != node.names.end()) out.push_back(&node);
-    for (const NodePtr& child : node.children) collectIds(*child, name, out);
-}
-
-void collectAllIds(const Node& node, std::map<std::string, int>& count) {
-    for (const std::string& name : node.names)
-        if (name.size() > 1 && name[0] == '#') ++count[name.substr(1)];
-    for (const NodePtr& child : node.children) collectAllIds(*child, count);
-}
-
-}  // namespace
-
-void Ui::idProblem(const std::string& message) {
-    if (std::find(id_problems_.begin(), id_problems_.end(), message) == id_problems_.end()) id_problems_.push_back(message);
-}
-
-Node* Ui::findId(const std::string& name, const char* kind, bool (*accepts)(const Node&)) {
-    std::vector<Node*> found;
-    for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
-        if (*tree) collectIds(**tree, name, found);
-    if (found.empty()) {
-        idProblem("no widget has the id '" + name + "'");
-        return nullptr;
-    }
-    if (found.size() > 1) {
-        idProblem("the id '" + name + "' is used by " + std::to_string(found.size()) + " widgets");
-        return nullptr;
-    }
-    if (kind && accepts && !accepts(*found.front())) {
-        idProblem("'" + name + "' is a " + std::string(found.front()->type()) + ", not a " + kind);
-        return nullptr;
-    }
-    return found.front();
-}
-
-void Ui::linkPages() {
-    std::vector<Tabs*> all;
-    for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
-        if (*tree) collectAllTabs(**tree, all);
-    for (Tabs* tabs : all) {
-        TabList* list = tabs->values.tab_list;
-        if (!list || list->pages_name.empty()) continue;
-        std::vector<Node*> found;
+Node* Ui::lookup(const std::string& id, const char* need, bool quiet) {
+    if (ids_version_ != treeVersion()) {
+        ids_.clear();
+        duplicate_ids_.clear();
         for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
-            if (*tree) collectIds(**tree, list->pages_name, found);
-        if (found.size() != 1 || !found.front()->values.page_list) continue;
-        PageList& pages = *found.front()->values.page_list;
-        if (pages.tabs.lock().get() != list) pages.tabs = list->self;
+            if (*tree) collectIdMap(**tree, ids_, duplicate_ids_);
+        for (const std::string& name : duplicate_ids_) ids_.erase(name);
+        ids_version_ = treeVersion();
     }
-}
-
-bool Ui::syncPages() {
-    linkPages();
-    std::vector<Tabs*> all;
-    for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
-        if (*tree) collectAllTabs(**tree, all);
-    bool changed = false;
-    for (Tabs* tabs : all) {
-        PageList* list = tabs->values.page_list;
-        if (!list) continue;
-        std::shared_ptr<TabList> source = list->tabs.lock();
-        if (!source) continue;
-        std::vector<const void*> wanted;
-        for (const auto& entry : source->entries) {
-            wanted.push_back(entry.get());
-            pageFor(*list, entry.get());
-        }
-        if (wanted != list->order) {
-            std::vector<Node*> doomed;
-            for (const void* key : list->order)
-                if (std::find(wanted.begin(), wanted.end(), key) == wanted.end()) doomed.push_back(list->nodes[key]);
-            if (!doomed.empty())
-                forgetInside([&doomed](const Node* node) {
-                    if (!node) return false;
-                    for (const Node* page : doomed)
-                        if (owns(*page, node)) return true;
-                    return false;
-                });
-            std::vector<NodePtr> old = tabs->takePages();
-            std::map<const void*, NodePtr> placed;
-            for (std::size_t i = 0; i < old.size() && i < list->order.size(); ++i) placed[list->order[i]] = std::move(old[i]);
-            std::vector<NodePtr> next;
-            for (const void* key : wanted) {
-                auto in_tree = placed.find(key);
-                if (in_tree != placed.end()) {
-                    next.push_back(std::move(in_tree->second));
-                    continue;
-                }
-                next.push_back(std::move(list->waiting[key]));
-                list->waiting.erase(key);
-            }
-            for (auto it = list->nodes.begin(); it != list->nodes.end();)
-                it = std::find(wanted.begin(), wanted.end(), it->first) == wanted.end() ? list->nodes.erase(it) : std::next(it);
-            for (auto it = list->waiting.begin(); it != list->waiting.end();)
-                it = std::find(wanted.begin(), wanted.end(), it->first) == wanted.end() ? list->waiting.erase(it) : std::next(it);
-            tabs->putPages(std::move(next));
-            list->order = std::move(wanted);
-            changed = true;
-        }
-        int shown = source->entries.empty() ? -1 : source->index;
-        if (list->index != shown) {
-            list->index = shown;
-            changed = true;
-        }
+    auto found = ids_.find(id);
+    if (found == ids_.end()) {
+        if (quiet) return nullptr;
+        if (std::find(duplicate_ids_.begin(), duplicate_ids_.end(), id) != duplicate_ids_.end())
+            problem("the id '" + id + "' is used by more than one widget");
+        else
+            problem("no widget has the id '" + id + "'");
+        return nullptr;
     }
-    if (changed) dirty_ = true;
-    return changed;
+    if (need && !isKind(found->second, need)) {
+        problem("'" + id + "' is a " + std::string(found->second->type()) + ", not a " + need);
+        return nullptr;
+    }
+    return found->second;
 }
 
-void Ui::on(const std::string& name, std::function<void()> function) {
-    Node* node = findId(name, nullptr, nullptr);
-    if (!node || !function) return;
-    const Values& v = node->values;
-    if (v.text || v.flag || v.index || v.get_number)
-        node->addOnChange(std::move(function));
-    else
-        node->addOnClick(std::move(function));
+void Ui::forget(const Node* page) {
+    if (!page) return;
+    forgetInside([page](const Node* node) { return node && owns(*page, node); });
+    bumpTree();
 }
 
-void Ui::on(const std::string& name, const std::string& event, std::function<void()> function) {
-    if (event != "click" && event != "change" && event != "submit" && event != "open" && event != "close" && event != "zoom") {
-        idProblem("unknown event '" + event + "' for '" + name + "' (use click, change, submit, open, close or zoom)");
+namespace {
+
+const char* eventName(int event) {
+    static const char* const names[] = {"click", "change", "submit", "open", "close"};
+    return names[event];
+}
+
+}  // namespace
+
+void Ui::bind(const std::string& id, On event, std::function<void()> function) {
+    if (id == "window") {
+        if (event == On::Close) {
+            on_close_request_ = std::move(function);
+            return;
+        }
+        problem(std::string("the window has no ") + eventName(static_cast<int>(event)) + " event");
         return;
     }
-    if (event == "close") {
-        on(name, event, std::function<void(int)>(function ? [function](int) { function(); } : std::function<void(int)>()));
-        return;
+    Node* node = lookup(id);
+    if (!node) return;
+    bool ok = false;
+    if (event == On::Click) ok = node->addOnClick(std::move(function));
+    if (event == On::Change) {
+        if (isKind(node, "pages"))
+            ok = node->addOnPageChange([function = std::move(function)](int) { function(); });
+        else
+            ok = node->addOnChange(std::move(function));
     }
-    Node* node = findId(name, nullptr, nullptr);
-    if (!node || !function) return;
-    if (event == "click") node->addOnClick(std::move(function));
-    if (event == "change") node->addOnChange(std::move(function));
-    if (event == "submit") node->addOnSubmit(std::move(function));
-    if (event == "open") node->addOnOpen(std::move(function));
-    if (event == "zoom" && !node->addOnZoom(std::move(function))) idProblem("'" + name + "' is not a textarea, so it has no zoom event");
+    if (event == On::Submit) ok = node->addOnSubmit(std::move(function));
+    if (event == On::Close) ok = node->addOnClose(std::move(function));
+    if (event == On::Open) ok = false;
+    if (!ok) problem("'" + id + "' (" + std::string(node->type()) + ") has no " + eventName(static_cast<int>(event)) + " event" + (event == On::Close || event == On::Open ? " without a number" : ""));
 }
 
-void Ui::on(const std::string& name, std::function<void(const std::string&)> function) {
-    Node* node = findId(name, nullptr, nullptr);
-    if (!node || !function) return;
-    if (!node->addOnPick(std::move(function))) idProblem("'" + name + "' does not pass text to a callback (only items() does)");
-}
-
-void Ui::on(const std::string& name, const std::string& event, std::function<void(int)> function) {
-    if (event != "close" && event != "change" && event != "zoom") {
-        idProblem("the event '" + event + "' for '" + name + "' does not pass a number (only close for tab rows and change and zoom for pages do)");
-        return;
+void Ui::bindIndex(const std::string& id, On event, std::function<void(int)> function) {
+    Node* node = lookup(id);
+    if (!node) return;
+    bool ok = false;
+    if (event == On::Open && node->values.index) {
+        int* index = node->values.index;
+        ok = node->addOnOpen([function = std::move(function), index] { function(*index); });
     }
-    Node* node = findId(name, nullptr, nullptr);
-    if (!node || !function) return;
-    if (event == "close" && !node->addOnTabClose(std::move(function))) idProblem("'" + name + "' has no tabs to close");
-    if (event == "change" && !node->addOnPageChange(std::move(function))) idProblem("'" + name + "' is not a pages, so change does not pass a page number");
-    if (event == "zoom" && !node->addOnPageZoom(std::move(function))) idProblem("'" + name + "' is not a pages, so zoom does not pass a page number");
-}
-
-const std::string& Ui::idError() const {
-    id_error_.clear();
-    std::map<std::string, int> count;
-    for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
-        if (*tree) collectAllIds(**tree, count);
-    for (const auto& [name, times] : count)
-        if (times > 1) id_error_ += "the id '" + name + "' is used by " + std::to_string(times) + " widgets\n";
-    std::vector<std::string> problems = id_problems_;
-    std::vector<Tabs*> all;
-    for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
-        if (*tree) collectAllTabs(**tree, all);
-    for (Tabs* tabs : all) {
-        if (TabList* list = tabs->values.tab_list; list && !list->pages_name.empty()) {
-            std::vector<Node*> found;
-            for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
-                if (*tree) collectIds(**tree, list->pages_name, found);
-            if (found.empty()) problems.push_back("no widget has the id '" + list->pages_name + "'");
-            else if (found.size() == 1 && !found.front()->values.page_list) problems.push_back("'" + list->pages_name + "' is a " + found.front()->type() + ", not a pages");
+    if (event == On::Close)
+        if (TabList* list = tabList(node)) {
+            list->close_request = std::move(function);
+            ok = true;
         }
-        if (PageList* list = tabs->values.page_list) problems.insert(problems.end(), list->problems.begin(), list->problems.end());
+    if (!ok) problem("'" + id + "' (" + std::string(node->type()) + ") has no " + eventName(static_cast<int>(event)) + " event that passes a number");
+}
+
+void Ui::bindFiles(const std::string& id, std::function<void(const std::vector<std::string>&)> function) {
+    if (id == "window") {
+        on_drop_ = std::move(function);
+        return;
     }
-    for (const std::string& problem : problems)
-        if (id_error_.find(problem + "\n") == std::string::npos) id_error_ += problem + "\n";
-    return id_error_;
+    if (Node* node = lookup(id)) node->on_drop = std::move(function);
+}
+
+void Ui::change(const std::string& id, const std::string& text) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (!node->values.text) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no text to change");
+        return;
+    }
+    if (*node->values.text == text) return;
+    *node->values.text = text;
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, const char* text) { change(id, std::string(text ? text : "")); }
+
+void Ui::change(const std::string& id, bool checked) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (!node->values.flag) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no checked state to change");
+        return;
+    }
+    if (*node->values.flag == checked) return;
+    *node->values.flag = checked;
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, int index) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (node->values.index) {
+        if (*node->values.index == index) return;
+        *node->values.index = index;
+    } else if (node->values.set_number) {
+        double before = node->values.get_number();
+        node->values.set_number(index);
+        if (node->values.get_number() == before) return;
+    } else {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no index or number to change");
+        return;
+    }
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, double number) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (!node->values.set_number) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no number to change");
+        return;
+    }
+    double before = node->values.get_number();
+    node->values.set_number(number);
+    if (node->values.get_number() == before) return;
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, std::vector<std::string> items) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (!node->values.items) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no items to change");
+        return;
+    }
+    *node->values.items = std::move(items);
+    if (auto* group = dynamic_cast<RadioGroup*>(node)) {
+        forgetInside([group](const Node* n) { return n && n != group && owns(*group, n); });
+        group->build();
+        bumpTree();
+        layout();
+    }
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, std::vector<std::vector<std::string>> rows) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (!node->values.rows) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no rows to change");
+        return;
+    }
+    *node->values.rows = std::move(rows);
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, std::vector<TreeNode> nodes) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (!node->values.tree) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no tree nodes to change");
+        return;
+    }
+    *node->values.tree = std::move(nodes);
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, std::vector<SidebarItem> items) {
+    auto* bar = dynamic_cast<SideBar*>(lookup(id));
+    if (!bar) {
+        problem("'" + id + "' is not a sidebar");
+        return;
+    }
+    bar->items = std::move(items);
+    forgetInside([bar](const Node* n) { return n && n != bar && owns(*bar, n); });
+    bar->build();
+    bumpTree();
+    layout();
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, std::vector<NodePtr> children) {
+    Node* node = lookup(id);
+    if (!node) return;
+    Node* holder = node;
+    std::size_t keep = 0;
+    if (auto* context = dynamic_cast<ContextMenu*>(node)) holder = context->menu();
+    if (dynamic_cast<Tabs*>(node) || dynamic_cast<RadioGroup*>(node) || dynamic_cast<SideBar*>(node) || node->values.text || node->values.flag || node->values.index || node->values.get_number) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no children to change");
+        return;
+    }
+    if (dynamic_cast<TitleBar*>(node) && !node->children.empty() && dynamic_cast<TitleButtons*>(node->children.back().get())) keep = 1;
+    forgetInside([holder](const Node* n) { return n && n != holder && owns(*holder, n); });
+    std::vector<NodePtr> kept;
+    for (std::size_t i = holder->children.size() - keep; i < holder->children.size(); ++i) kept.push_back(std::move(holder->children[i]));
+    holder->children.clear();
+    for (NodePtr& child : children) addChild(*holder, std::move(child));
+    for (NodePtr& child : kept) addChild(*holder, std::move(child));
+    bumpTree();
+    layout();
+    dirty_ = true;
+}
+
+std::string Ui::getText(const std::string& id) {
+    Node* node = lookup(id);
+    if (!node) return {};
+    if (node->values.text) return *node->values.text;
+    if (node->values.items && node->values.index) {
+        int i = *node->values.index;
+        return i >= 0 && i < static_cast<int>(node->values.items->size()) ? (*node->values.items)[static_cast<std::size_t>(i)] : std::string();
+    }
+    problem("'" + id + "' (" + std::string(node->type()) + ") has no text");
+    return {};
+}
+
+bool Ui::getChecked(const std::string& id) {
+    Node* node = lookup(id);
+    if (!node) return false;
+    if (node->values.flag) return *node->values.flag;
+    problem("'" + id + "' (" + std::string(node->type()) + ") has no checked state");
+    return false;
+}
+
+int Ui::getIndex(const std::string& id) {
+    Node* node = lookup(id);
+    if (!node) return -1;
+    if (TabList* list = tabList(node)) return list->entries.empty() ? -1 : list->index;
+    if (auto* tabs = dynamic_cast<Tabs*>(node)) return tabs->count() == 0 ? -1 : tabs->current();
+    if (node->values.index) return *node->values.index;
+    problem("'" + id + "' (" + std::string(node->type()) + ") has no index");
+    return -1;
+}
+
+double Ui::getNumber(const std::string& id) {
+    Node* node = lookup(id);
+    if (!node) return 0;
+    if (node->values.get_number) return node->values.get_number();
+    problem("'" + id + "' (" + std::string(node->type()) + ") has no number");
+    return 0;
+}
+
+void Ui::setEnabled(const std::string& id, bool enabled) {
+    Node* node = lookup(id);
+    if (!node) return;
+    node->fixed_enabled = enabled;
+    node->enabled_flag = &node->fixed_enabled;
+    node->enabled_when = nullptr;
+    dirty_ = true;
+}
+
+void Ui::setVisible(const std::string& id, bool visible) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (auto* box = dynamic_cast<DialogBox*>(node)) {
+        box->setOpen(visible);
+    } else if (auto* context = dynamic_cast<ContextMenu*>(node)) {
+        if (!visible) {
+            if (popup_ == context) closePopups();
+        } else if (Node* target = context->widget()) {
+            openContext(context, target->rect.x, target->rect.y + target->rect.height);
+        }
+    } else {
+        node->visible_when = [visible] { return visible; };
+    }
+    layout();
+    dirty_ = true;
+}
+
+void Ui::setTooltip(const std::string& id, const std::string& text) {
+    Node* node = lookup(id);
+    if (!node) return;
+    std::size_t slot = 0;
+    Node* parent = nullptr;
+    for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
+        if (*tree && !parent) parent = parentOf(**tree, node, slot);
+    if (!parent) {
+        problem("'" + id + "' cannot take a tooltip");
+        return;
+    }
+    if (auto* tip = dynamic_cast<Tooltip*>(parent); tip && tip->widget() == node) {
+        *tip->values.text = text;
+    } else {
+        parent->children[slot] = wrapTip(std::move(parent->children[slot]), text);
+        bumpTree();
+    }
+    layout();
+    dirty_ = true;
+}
+
+void Ui::setShortcut(const std::string& id, const std::string& keys) {
+    if (Node* node = lookup(id)) {
+        node->setShortcut(keys);
+        layout();
+        dirty_ = true;
+    }
+}
+
+TextArea Ui::findTextarea(const std::string& id) { return TextArea(linkTo(lookup(id, "textarea"))); }
+
+Input Ui::findInput(const std::string& id) { return Input(linkTo(lookup(id, "input"))); }
+
+TabBar Ui::findTabBar(const std::string& id) {
+    Node* node = lookup(id);
+    if (node && !tabList(node)) {
+        problem("'" + id + "' is a " + std::string(node->type()) + ", not a tabbar");
+        node = nullptr;
+    }
+    return TabBar(linkTo(node));
+}
+
+Pages Ui::findPages(const std::string& id) { return Pages(this, linkTo(lookup(id, "pages"))); }
+
+void Ui::resolveContexts() {
+    std::vector<ContextMenu*> pending;
+    for (const NodePtr* tree : {&root_, &title_, &status_})
+        if (*tree) collectContexts(**tree, pending);
+    for (ContextMenu* context : pending) {
+        Node* target = lookup(context->target, nullptr, true);
+        if (!target) continue;
+        std::size_t own_slot = 0;
+        Node* own_parent = nullptr;
+        for (const NodePtr* tree : {&root_, &title_, &status_})
+            if (*tree && !own_parent) own_parent = parentOf(**tree, context, own_slot);
+        if (!own_parent || owns(*context, target)) continue;
+        NodePtr held = std::move(own_parent->children[own_slot]);
+        own_parent->children.erase(own_parent->children.begin() + static_cast<std::ptrdiff_t>(own_slot));
+        std::size_t slot = 0;
+        Node* parent = nullptr;
+        for (const NodePtr* tree : {&root_, &title_, &status_})
+            if (*tree && !parent) parent = parentOf(**tree, target, slot);
+        if (!parent) {
+            own_parent->children.insert(own_parent->children.begin() + static_cast<std::ptrdiff_t>(own_slot), std::move(held));
+            continue;
+        }
+        context->adopt(std::move(parent->children[slot]));
+        parent->children[slot] = std::move(held);
+        bumpTree();
+    }
+}
+
+namespace {
+
+void collectErrors(const Node& node, std::string& out) {
+    out += node.shortcutError();
+    out += node.fontError();
+    for (const NodePtr& child : node.children) collectErrors(*child, out);
+}
+
+}  // namespace
+
+std::string Ui::getError() const {
+    std::vector<std::string> parts;
+    auto keep = [&parts](std::string text) {
+        while (!text.empty() && text.back() == '\n') text.pop_back();
+        if (!text.empty()) parts.push_back(std::move(text));
+    };
+    keep(style_error_);
+    std::string widgets;
+    for (const NodePtr* node : {&root_, &title_, &bar_, &status_})
+        if (*node) {
+            collectIconErrors(**node, widgets);
+            collectErrors(**node, widgets);
+        }
+    keep(widgets);
+    for (const std::string& message : problems_) keep(message);
+    std::string out;
+    for (const std::string& part : parts) out += (out.empty() ? "" : "\n") + part;
+    return out;
 }
 
 Component::Component(std::function<NodePtr()> make, std::function<void(Ui&)> behave) : make_(std::move(make)), behave_(std::move(behave)) {}
 
 void Component::attach(Ui& ui) const {
-    if (make_)
-        if (NodePtr node = make_()) {
-            std::string_view kind = node->type();
-            if (kind == "menubar")
-                ui.setMenuBar(std::move(node));
-            else if (kind == "titlebar")
-                ui.setTitleBar(std::move(node));
-            else if (kind == "statusbar")
-                ui.setStatusBar(std::move(node));
-            else
-                ui.add(std::move(node));
-        }
+    if (make_) ui.attach(make_());
     if (behave_) behave_(ui);
 }
 
