@@ -170,6 +170,7 @@ public:
     std::function<void(const std::vector<std::string>&)> on_drop;
     std::shared_ptr<std::function<void()>> user_on[6];
     std::shared_ptr<std::function<void(int)>> user_index[6];
+    std::size_t page_cursor = static_cast<std::size_t>(-1);
     Key mnemonic = Key::None;
     std::string id;
     Values values;
@@ -296,6 +297,7 @@ public:
     virtual int fontPixels() const;
     virtual std::string fontError() const;
     virtual int zoomPercent() const;
+    virtual std::size_t cursorAt() const;
     virtual void setWrapping(bool on);
     virtual int wrapping() const;
     virtual bool moveToLine(int n);
@@ -621,6 +623,15 @@ public:
     }
 
     template <class F, detail::HandlerValue... V>
+        requires(sizeof...(V) <= 1 && (std::is_invocable_v<F&, Ui&, int, V...> || std::is_invocable_v<F&, Ui&, V...>))
+    void onCursor(const std::string& id, F function, V... value) {
+        if constexpr (std::is_invocable_v<F&, Ui&, int, V...>)
+            bindCursor(id, wrapWith<int>(std::move(function), value...));
+        else
+            bindCursor(id, [call = wrap(std::move(function), value...)](int) { call(); });
+    }
+
+    template <class F, detail::HandlerValue... V>
         requires(sizeof...(V) <= 1 && std::is_invocable_v<F&, Ui&, const std::vector<std::string>&, V...>)
     void onDrop(const std::string& id, F function, V... value) {
         bindFiles(id, wrapWith<const std::vector<std::string>&>(std::move(function), value...));
@@ -769,6 +780,8 @@ private:
     void bind(const std::string& id, On event, std::function<void()> function);
     void bindIndex(const std::string& id, On event, std::function<void(int)> function);
     void bindFiles(const std::string& id, std::function<void(const std::vector<std::string>&)> function);
+    void bindCursor(const std::string& id, std::function<void(int)> function);
+    void tellCursors();
     void addTimer(int milliseconds, std::function<void()> function);
     void showDialog(detail::FileDialog kind, std::vector<FileFilter> filters, std::string name, std::function<void(const std::string&)> done);
     void showDialog(detail::FileDialog kind, std::vector<FileFilter> filters, std::string name, std::function<void(const std::vector<std::string>&)> done);
@@ -906,6 +919,13 @@ private:
     std::unique_ptr<detail::StyleSheet> sheet_;
     std::unique_ptr<detail::StyleWatch> watch_;
     std::vector<Timer> timers_;
+    struct CursorWatch {
+        std::shared_ptr<detail::Link> link;
+        bool pages = false;
+        std::size_t last = 0;
+        std::function<void(int)> function;
+    };
+    std::vector<CursorWatch> cursor_watch_;
     std::string style_error_;
     bool dirty_ = true;
     bool closed_ = false;
