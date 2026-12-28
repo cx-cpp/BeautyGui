@@ -168,8 +168,8 @@ public:
     bool fixed_enabled = true;
     std::function<bool()> enabled_when;
     std::function<void(const std::vector<std::string>&)> on_drop;
-    std::shared_ptr<std::function<void()>> user_on[5];
-    std::shared_ptr<std::function<void(int)>> user_open;
+    std::shared_ptr<std::function<void()>> user_on[6];
+    std::shared_ptr<std::function<void(int)>> user_index[6];
     Key mnemonic = Key::None;
     std::string id;
     Values values;
@@ -459,6 +459,8 @@ public:
     void setWordWrap(bool on) const;
     void setFont(const std::string& family) const;
     void setFontSize(int size) const;
+    int getZoom() const;
+    void setZoom(int percent) const;
 
 private:
     friend class Ui;
@@ -610,6 +612,15 @@ public:
     }
 
     template <class F, detail::HandlerValue... V>
+        requires(sizeof...(V) <= 1 && (std::is_invocable_v<F&, Ui&, int, V...> || std::is_invocable_v<F&, Ui&, V...>))
+    void onZoom(const std::string& id, F function, V... value) {
+        if constexpr (std::is_invocable_v<F&, Ui&, int, V...>)
+            bindIndex(id, On::Zoom, wrapWith<int>(std::move(function), value...));
+        else
+            bind(id, On::Zoom, wrap(std::move(function), value...));
+    }
+
+    template <class F, detail::HandlerValue... V>
         requires(sizeof...(V) <= 1 && std::is_invocable_v<F&, Ui&, const std::vector<std::string>&, V...>)
     void onDrop(const std::string& id, F function, V... value) {
         bindFiles(id, wrapWith<const std::vector<std::string>&>(std::move(function), value...));
@@ -731,7 +742,7 @@ private:
     friend class Component;
     friend struct FrameProbe;
     friend struct detail::UiAccess;
-    enum class On { Click, Change, Submit, Open, Close };
+    enum class On { Click, Change, Submit, Open, Close, Zoom };
     struct Fonts;
     struct Ask;
     struct Timer {

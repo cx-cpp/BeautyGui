@@ -7761,6 +7761,12 @@ void TextArea::paste() const { editBox(node(), Key::V); }
 
 void TextArea::selectAll() const { editBox(node(), Key::A); }
 
+int TextArea::getZoom() const { return node() ? node()->zoomPercent() : 0; }
+
+void TextArea::setZoom(int percent) const {
+    if (node()) node()->setZoomPercent(percent);
+}
+
 std::string TextArea::getText() const { return node() && node()->values.text ? *node()->values.text : std::string(); }
 
 void TextArea::setText(std::string text) const {
@@ -8002,7 +8008,7 @@ void Ui::forget(const Node* page) {
 namespace {
 
 const char* eventName(int event) {
-    static const char* const names[] = {"click", "change", "submit", "open", "close"};
+    static const char* const names[] = {"click", "change", "submit", "open", "close", "zoom"};
     return names[event];
 }
 
@@ -8019,7 +8025,7 @@ void Ui::bind(const std::string& id, On event, std::function<void()> function) {
     }
     Node* node = lookup(id);
     if (!node) return;
-    if (event == On::Open && node->user_open) *node->user_open = nullptr;
+    if (auto& numbered = node->user_index[static_cast<int>(event)]) *numbered = nullptr;
     std::shared_ptr<std::function<void()>>& slot = node->user_on[static_cast<int>(event)];
     if (slot) {
         *slot = std::move(function);
@@ -8041,6 +8047,7 @@ void Ui::bind(const std::string& id, On event, std::function<void()> function) {
     if (event == On::Submit) ok = node->addOnSubmit(call);
     if (event == On::Close) ok = node->addOnClose(call);
     if (event == On::Open) ok = node->addOnOpen(call);
+    if (event == On::Zoom) ok = isKind(node, "pages") ? node->addOnPageZoom([call](int) { call(); }) : node->addOnZoom(call);
     if (ok) slot = fresh;
     if (!ok) problem("'" + id + "' (" + std::string(node->type()) + ") has no " + eventName(static_cast<int>(event)) + " event" + (event == On::Close || event == On::Open ? " without a number" : ""));
 }
@@ -8049,19 +8056,27 @@ void Ui::bindIndex(const std::string& id, On event, std::function<void(int)> fun
     Node* node = lookup(id);
     if (!node) return;
     bool ok = false;
-    if (event == On::Open && node->values.index) {
-        if (auto& plain = node->user_on[static_cast<int>(On::Open)]) *plain = nullptr;
-        if (node->user_open) {
-            *node->user_open = std::move(function);
+    if ((event == On::Open && node->values.index) || (event == On::Zoom && isKind(node, "pages"))) {
+        if (auto& plain = node->user_on[static_cast<int>(event)]) *plain = nullptr;
+        std::shared_ptr<std::function<void(int)>>& slot = node->user_index[static_cast<int>(event)];
+        if (slot) {
+            *slot = std::move(function);
             return;
         }
         auto fresh = std::make_shared<std::function<void(int)>>(std::move(function));
-        int* index = node->values.index;
-        ok = node->addOnOpen([fresh, index] {
-            std::function<void(int)> f = *fresh;
-            if (f) f(*index);
-        });
-        if (ok) node->user_open = fresh;
+        if (event == On::Open) {
+            int* index = node->values.index;
+            ok = node->addOnOpen([fresh, index] {
+                std::function<void(int)> f = *fresh;
+                if (f) f(*index);
+            });
+        } else {
+            ok = node->addOnPageZoom([fresh](int page) {
+                std::function<void(int)> f = *fresh;
+                if (f) f(page);
+            });
+        }
+        if (ok) slot = fresh;
     }
     if (event == On::Click)
         if (auto* list = dynamic_cast<ItemList*>(node)) {
