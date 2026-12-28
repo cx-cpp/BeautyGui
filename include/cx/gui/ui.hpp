@@ -505,6 +505,7 @@ public:
     std::string getTitle(int index) const;
     void setTitle(int index, std::string title) const;
     void setDirty(int index, bool dirty) const;
+    bool getDirty(int index) const;
     std::string getData(int index) const;
     void setData(int index, std::string data) const;
 

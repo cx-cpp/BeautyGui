@@ -232,6 +232,11 @@ static void testTabsAndPages() {
     f.ui.change("documents", 2);
     CHECK(tabs.getCount() == 3 && tabs.getTitle(2) == "Three" && f.ui.getIndex("tabs") == 2);
     CHECK(findText(f.ui, "third"));
+    CHECK(!tabs.getDirty(1));
+    tabs.setDirty(1, true);
+    CHECK(tabs.getDirty(1) && !tabs.getDirty(0) && !tabs.getDirty(-1) && !tabs.getDirty(3));
+    tabs.setDirty(1, false);
+    CHECK(!tabs.getDirty(1) && !TabBar().getDirty(0));
     tabs.setTitle(0, "First");
     tabs.setData(0, "/tmp/a.txt");
     CHECK(tabs.getData(0) == "/tmp/a.txt" && findText(f.ui, "First"));
