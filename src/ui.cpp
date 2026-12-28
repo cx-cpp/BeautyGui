@@ -2547,12 +2547,23 @@ public:
             for (char c : list_[i]) shown += c == '&' ? std::string("&&") : std::string(1, c);
             children.push_back(std::make_unique<Item>(nullptr, shown, std::string(), [this, i] {
                 picked_ = static_cast<int>(i);
+                picked_text = list_[i];
                 if (on_pick) on_pick(picked_);
             }));
         }
     }
 
+    void repick() {
+        picked_ = -1;
+        for (std::size_t i = 0; i < list_.size() && !picked_text.empty(); ++i)
+            if (list_[i] == picked_text) {
+                picked_ = static_cast<int>(i);
+                break;
+            }
+    }
+
     std::function<void(int)> on_pick;
+    std::string picked_text;
 
     void measure(const TextStyle& style) override {
         rect.width = 0;
@@ -8113,7 +8124,7 @@ void Ui::change(const std::string& id, std::vector<std::string> items) {
     *node->values.items = std::move(items);
     if (auto* list = dynamic_cast<ItemList*>(node)) {
         forgetInside([list](const Node* n) { return n && n != list && owns(*list, n); });
-        *list->values.index = -1;
+        list->repick();
         list->rebuild();
         bumpTree();
         layout();
@@ -8189,6 +8200,7 @@ std::string Ui::getText(const std::string& id) {
     Node* node = lookup(id);
     if (!node) return {};
     if (node->values.text) return *node->values.text;
+    if (auto* list = dynamic_cast<ItemList*>(node)) return list->picked_text;
     if (node->values.items && node->values.index) {
         int i = *node->values.index;
         return i >= 0 && i < static_cast<int>(node->values.items->size()) ? (*node->values.items)[static_cast<std::size_t>(i)] : std::string();
