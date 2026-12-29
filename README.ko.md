@@ -2,7 +2,7 @@
 
 [English](README.md) | 한국어
 
-BeautyGui(`cx::gui`)는 데스크톱 프로그램을 만드는 C++20 라이브러리입니다. 창의 각 부분은 `Component`로 나타냅니다. `Component`는 위젯을 반환하는 `make` 함수와, 사용자가 위젯을 조작했을 때의 동작을 등록하는 `behave` 함수로 이루어집니다. 위젯의 모양은 CSS로 정합니다.
+BeautyGui(`cx::gui`)는 데스크톱 프로그램을 만드는 C++20 라이브러리입니다.
 
 ## 주요 기능
 
