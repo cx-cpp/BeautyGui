@@ -1001,9 +1001,9 @@ LookSetter parseLook(const std::string& name, const std::string& value, bool& kn
         };
     }
     if (name == "backdrop") {
-        int kind = 0;
-        if (!pick<int>(value, {{"none", 0}, {"mica", 1}, {"acrylic", 2}}, kind)) return nullptr;
-        return [kind](Look& l, bool) { l.backdrop = kind; };
+        bool mica = false;
+        if (!pick<bool>(value, {{"mica", true}, {"none", false}}, mica)) return nullptr;
+        return [mica](Look& l, bool) { l.mica = mica; };
     }
     if (name == "transition") {
         std::vector<Transition> transitions;

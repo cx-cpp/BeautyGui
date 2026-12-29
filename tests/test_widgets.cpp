@@ -574,8 +574,6 @@ static void testBackdrop() {
     ui.add(column({}, label({nullptr, nullptr}, "x")));
     CHECK(ui.setStyle("window { backdrop: mica; background: transparent; }"));
     UiAccess::paint(ui);
-    CHECK(ui.setStyle("window { backdrop: acrylic; background: transparent; }"));
-    UiAccess::paint(ui);
     CHECK(ui.setStyle("window { backdrop: none; }"));
     CHECK(!ui.setStyle("window { backdrop: glass; }"));
     CHECK(ui.getError().find("backdrop") != std::string::npos);

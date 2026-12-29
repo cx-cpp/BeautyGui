@@ -87,7 +87,7 @@ private:
     struct FrameLook {
         Corners corners = Corners::System;
         bool shadow = false;
-        int backdrop = 0;
+        bool mica = false;
         bool operator==(const FrameLook&) const = default;
     };
     void setFrameLook(const FrameLook& look);
