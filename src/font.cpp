@@ -80,6 +80,13 @@ std::vector<std::string> systemFonts() {
 std::shared_ptr<const Font> familyFont(const std::string& family) {
     static std::map<std::string, std::shared_ptr<const Font>> loaded;
     if (auto it = loaded.find(family); it != loaded.end()) return it->second;
+    if (!family.empty() && family == defaultFamily()) {
+        auto font = std::make_shared<Font>();
+        if (detail::FontAccess::load(*font, systemFont().regular, 0)) {
+            loaded[family] = font;
+            return font;
+        }
+    }
     for (const FontFace& face : systemFaces()) {
         if (face.family != family) continue;
         auto font = std::make_shared<Font>();
