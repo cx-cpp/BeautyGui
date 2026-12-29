@@ -171,6 +171,7 @@ public:
     std::shared_ptr<std::function<void()>> user_on[6];
     std::shared_ptr<std::function<void(int)>> user_index[6];
     std::size_t page_cursor = static_cast<std::size_t>(-1);
+    std::shared_ptr<std::function<void(const std::string&)>> user_key;
     Key mnemonic = Key::None;
     std::string id;
     Values values;
@@ -632,6 +633,12 @@ public:
     }
 
     template <class F, detail::HandlerValue... V>
+        requires(sizeof...(V) <= 1 && std::is_invocable_v<F&, Ui&, const std::string&, V...>)
+    void onKey(const std::string& id, F function, V... value) {
+        bindKey(id, wrapWith<const std::string&>(std::move(function), value...));
+    }
+
+    template <class F, detail::HandlerValue... V>
         requires(sizeof...(V) <= 1 && std::is_invocable_v<F&, Ui&, const std::vector<std::string>&, V...>)
     void onDrop(const std::string& id, F function, V... value) {
         bindFiles(id, wrapWith<const std::vector<std::string>&>(std::move(function), value...));
@@ -663,6 +670,7 @@ public:
     void setVisible(const std::string& id, bool visible);
     void setTooltip(const std::string& id, const std::string& text);
     void setShortcut(const std::string& id, const std::string& keys);
+    void setFocus(const std::string& id);
 
     TextArea findTextarea(const std::string& id);
     Input findInput(const std::string& id);
@@ -781,6 +789,8 @@ private:
     void bindIndex(const std::string& id, On event, std::function<void(int)> function);
     void bindFiles(const std::string& id, std::function<void(const std::vector<std::string>&)> function);
     void bindCursor(const std::string& id, std::function<void(int)> function);
+    void bindKey(const std::string& id, std::function<void(const std::string&)> function);
+    bool tellKey(const Event& e);
     void tellCursors();
     void addTimer(int milliseconds, std::function<void()> function);
     void showDialog(detail::FileDialog kind, std::vector<FileFilter> filters, std::string name, std::function<void(const std::string&)> done);
@@ -928,6 +938,7 @@ private:
         std::function<void(int)> function;
     };
     std::vector<CursorWatch> cursor_watch_;
+    std::vector<std::shared_ptr<detail::Link>> key_watch_;
     std::string style_error_;
     bool dirty_ = true;
     bool closed_ = false;
