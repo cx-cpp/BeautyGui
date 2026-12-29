@@ -92,6 +92,7 @@ private:
     };
     void setFrameLook(const FrameLook& look);
     void* nativeHandle() const;
+    bool seeThrough() const;
     struct Routed {
         Event event;
         unsigned window = 0;

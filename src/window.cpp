@@ -424,6 +424,8 @@ void Window::setFrame(FrameTest test) {
     SDL_SetWindowHitTest(impl_->window, test_point, impl_.get());
 }
 
+bool Window::seeThrough() const { return impl_->window && (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_TRANSPARENT) != 0; }
+
 bool detail::backdropSupported() {
 #ifdef _WIN32
     static const bool supported = [] {
