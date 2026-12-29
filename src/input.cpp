@@ -139,6 +139,8 @@ public:
 
     bool changed() const override { return value_ != shown_value_ || !(view_ == shown_) || font_version_ != shown_font_version_; }
 
+    std::size_t cursorAt() const override { return view_.cursor; }
+
     void synced() override {
         shown_ = view_;
         shown_value_ = value_;

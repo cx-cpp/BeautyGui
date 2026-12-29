@@ -696,6 +696,62 @@ static void testZoom() {
     CHECK(empty.getZoom() == 0);
 }
 
+static void testCursor() {
+    Window window{"cursor", 500, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    CHECK(ui.setStyle(rows(3)));
+    std::vector<NodePtr> docs;
+    docs.push_back(textarea({nullptr, nullptr}, "", "abc\ndef"));
+    docs.push_back(textarea({nullptr, nullptr}, "", "second"));
+    ui.add(column({}, pages({"docs", nullptr}, std::move(docs), 0), input({"name", nullptr}, "", "xy"), label({"plain", nullptr}, "text")));
+    std::vector<std::string> seen;
+    int named = 0;
+    ui.onCursor("docs", [&seen](Ui& self, int page) {
+        TextArea box = self.findPages("docs").findTextarea(page);
+        seen.push_back(std::to_string(page) + ":" + std::to_string(box.getCursorLine()) + "," + std::to_string(box.getCursorColumn()));
+    });
+    ui.onCursor("name", [&named](Ui&) { ++named; });
+    UiAccess::paint(ui);
+    CHECK(seen.empty() && named == 0);
+    clickText(ui, "abc");
+    UiAccess::paint(ui);
+    CHECK(seen.size() == 1 && seen.back().rfind("0:1,", 0) == 0);
+    press(ui, Key::End);
+    UiAccess::paint(ui);
+    CHECK(seen.back() == "0:1,4");
+    press(ui, Key::Down);
+    press(ui, Key::Home);
+    UiAccess::paint(ui);
+    CHECK(seen.size() == 3 && seen.back() == "0:2,1");
+    UiAccess::paint(ui);
+    CHECK(seen.size() == 3);
+    typeText(ui, "Z");
+    UiAccess::paint(ui);
+    CHECK(seen.back() == "0:2,2");
+    ui.findPages("docs").findTextarea(1).setText("one\ntwo");
+    UiAccess::paint(ui);
+    CHECK(seen.back() == "1:2,4");
+    ui.findPages("docs").add(textarea({nullptr, nullptr}, "", ""));
+    UiAccess::paint(ui);
+    std::size_t before = seen.size();
+    ui.change("docs", 2);
+    typeText(ui, "q");
+    UiAccess::paint(ui);
+    CHECK(seen.size() <= before + 1);
+    clickText(ui, "xy");
+    UiAccess::paint(ui);
+    CHECK(named == 1);
+    int replaced = 0;
+    ui.onCursor("name", [&replaced](Ui&) { ++replaced; });
+    press(ui, Key::End);
+    UiAccess::paint(ui);
+    CHECK(named == 1 && replaced == 1);
+    ui.onCursor("plain", [](Ui&) {});
+    CHECK(ui.getError().find("'plain' (label) has no cursor event") != std::string::npos);
+}
+
 static void testFonts() {
     std::vector<std::string> families = systemFonts();
     CHECK(!families.empty());
@@ -755,6 +811,7 @@ int main() {
     testColumn();
     testCtrlWheel();
     testZoom();
+    testCursor();
     testFonts();
     if (failed) {
         std::printf("%d FAILED\n", failed);

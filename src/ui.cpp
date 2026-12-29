@@ -5675,6 +5675,8 @@ std::string Node::fontError() const { return ""; }
 
 int Node::zoomPercent() const { return 0; }
 
+std::size_t Node::cursorAt() const { return static_cast<std::size_t>(-1); }
+
 bool Node::moveToLine(int) { return false; }
 
 void Node::setWrapping(bool) {}
@@ -7223,6 +7225,7 @@ Cursor Ui::cursor() const { return cursor_; }
 void Ui::setClock(std::function<double()> milliseconds) { clock_ = milliseconds ? std::move(milliseconds) : steadyTime; }
 
 void Ui::paint() {
+    tellCursors();
     dropLostFocus();
     animation_.active = false;
     layout();
@@ -8089,6 +8092,55 @@ void Ui::bindIndex(const std::string& id, On event, std::function<void(int)> fun
             ok = true;
         }
     if (!ok) problem("'" + id + "' (" + std::string(node->type()) + ") has no " + eventName(static_cast<int>(event)) + " event that passes a number");
+}
+
+void Ui::bindCursor(const std::string& id, std::function<void(int)> function) {
+    Node* node = lookup(id);
+    if (!node) return;
+    bool pages = isKind(node, "pages");
+    if (!pages && node->cursorAt() == static_cast<std::size_t>(-1)) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no cursor event");
+        return;
+    }
+    std::shared_ptr<Link> link = linkTo(node);
+    for (CursorWatch& watch : cursor_watch_)
+        if (watch.link == link) {
+            watch.function = std::move(function);
+            return;
+        }
+    CursorWatch watch{link, pages, node->cursorAt(), std::move(function)};
+    if (pages) {
+        auto* tabs = static_cast<Tabs*>(node);
+        for (int i = 0; i < tabs->count(); ++i)
+            if (Node* box = firstOfType(*tabs->children[static_cast<std::size_t>(i) + 1], "textarea")) box->page_cursor = box->cursorAt();
+    }
+    cursor_watch_.push_back(std::move(watch));
+}
+
+void Ui::tellCursors() {
+    for (std::size_t w = 0; w < cursor_watch_.size(); ++w) {
+        Node* node = cursor_watch_[w].link->node;
+        if (!node) {
+            cursor_watch_.erase(cursor_watch_.begin() + static_cast<std::ptrdiff_t>(w--));
+            continue;
+        }
+        std::function<void(int)> function = cursor_watch_[w].function;
+        if (!cursor_watch_[w].pages) {
+            std::size_t at = node->cursorAt();
+            if (at == cursor_watch_[w].last) continue;
+            cursor_watch_[w].last = at;
+            if (function) function(0);
+            continue;
+        }
+        auto* tabs = static_cast<Tabs*>(node);
+        for (int i = 0; i < tabs->count(); ++i) {
+            Node* box = firstOfType(*tabs->children[static_cast<std::size_t>(i) + 1], "textarea");
+            if (!box || box->page_cursor == box->cursorAt()) continue;
+            box->page_cursor = box->cursorAt();
+            if (function) function(i);
+            if (w >= cursor_watch_.size() || cursor_watch_[w].link->node != node) break;
+        }
+    }
 }
 
 void Ui::bindFiles(const std::string& id, std::function<void(const std::vector<std::string>&)> function) {
