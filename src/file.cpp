@@ -413,7 +413,96 @@ std::vector<FontFace> findFaces() {
     return faces;
 }
 
+#ifdef _WIN32
+bool faceIn(const fs::path& path, const std::string& family, FontFace& out) {
+    std::vector<FontFace> faces;
+    std::vector<bool> regular;
+    scanFile(path, faces, regular);
+    for (std::size_t i = 0; i < faces.size(); ++i)
+        if (faces[i].family == family) {
+            if (regular[i]) {
+                out = faces[i];
+                return true;
+            }
+            if (out.path.empty()) out = faces[i];
+        }
+    return false;
+}
+
+void registryFonts(HKEY root, const fs::path& folder, const std::string& family, std::vector<fs::path>& exact, std::vector<fs::path>& loose) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", 0, KEY_READ, &key) != ERROR_SUCCESS) return;
+    std::wstring name(16384, L'\0');
+    std::wstring data(32768, L'\0');
+    for (DWORD i = 0;; ++i) {
+        DWORD name_size = static_cast<DWORD>(name.size());
+        DWORD data_size = static_cast<DWORD>(data.size() * sizeof(wchar_t));
+        DWORD type = 0;
+        LONG result = RegEnumValueW(key, i, name.data(), &name_size, nullptr, &type, reinterpret_cast<BYTE*>(data.data()), &data_size);
+        if (result == ERROR_NO_MORE_ITEMS) break;
+        if (result != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) continue;
+        std::string label = toText(fs::path(std::wstring(name.data(), name_size)));
+        if (std::size_t tag = label.rfind(" ("); tag != std::string::npos && label.back() == ')') label.erase(tag);
+        std::wstring value(data.data(), data_size / sizeof(wchar_t));
+        while (!value.empty() && value.back() == L'\0') value.pop_back();
+        if (value.empty()) continue;
+        fs::path file(value);
+        if (!file.is_absolute()) file = folder / file;
+        bool same = false;
+        bool close = false;
+        for (std::size_t from = 0; from <= label.size();) {
+            std::size_t to = label.find(" & ", from);
+            std::string part = label.substr(from, to == std::string::npos ? std::string::npos : to - from);
+            same = same || part == family;
+            close = close || part.rfind(family + " ", 0) == 0;
+            if (to == std::string::npos) break;
+            from = to + 3;
+        }
+        if (same)
+            exact.push_back(file);
+        else if (close)
+            loose.push_back(file);
+    }
+    RegCloseKey(key);
+}
+
+bool registryFace(const std::string& family, FontFace& out) {
+    const char* windows = std::getenv("WINDIR");
+    fs::path folder = toPath(windows && *windows ? windows : "C:/Windows") / "Fonts";
+    std::vector<fs::path> exact;
+    std::vector<fs::path> loose;
+    registryFonts(HKEY_LOCAL_MACHINE, folder, family, exact, loose);
+    registryFonts(HKEY_CURRENT_USER, folder, family, exact, loose);
+    FontFace found;
+    for (const fs::path& file : exact)
+        if (faceIn(file, family, found)) {
+            out = found;
+            return true;
+        }
+    for (const fs::path& file : loose)
+        if (faceIn(file, family, found)) {
+            out = found;
+            return true;
+        }
+    if (found.path.empty()) return false;
+    out = found;
+    return true;
+}
+#endif
+
 }  // namespace
+
+bool findFace(const std::string& family, FontFace& out) {
+#ifdef _WIN32
+    if (registryFace(family, out)) return true;
+#endif
+    for (const FontFace& face : systemFaces())
+        if (face.family == family) {
+            out = face;
+            return true;
+        }
+    return false;
+}
 
 const std::vector<FontFace>& systemFaces() {
     static const std::vector<FontFace> faces = findFaces();

@@ -87,14 +87,12 @@ std::shared_ptr<const Font> familyFont(const std::string& family) {
             return font;
         }
     }
-    for (const FontFace& face : systemFaces()) {
-        if (face.family != family) continue;
-        auto font = std::make_shared<Font>();
-        if (!detail::FontAccess::load(*font, face.path, face.index)) return nullptr;
-        loaded[family] = font;
-        return font;
-    }
-    return nullptr;
+    FontFace face;
+    if (!findFace(family, face)) return nullptr;
+    auto font = std::make_shared<Font>();
+    if (!detail::FontAccess::load(*font, face.path, face.index)) return nullptr;
+    loaded[family] = font;
+    return font;
 }
 
 const std::string& defaultFamily() {
