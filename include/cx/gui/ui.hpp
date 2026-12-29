@@ -874,6 +874,7 @@ private:
     void open(detail::Node* node, bool from_overlay);
     Window::FramePart framePart(float x, float y);
     Window::FrameLook frameLook() const;
+    bool wantsBackdrop() const;
 
     Window& window_;
     Renderer& renderer_;

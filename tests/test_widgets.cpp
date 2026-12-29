@@ -566,6 +566,19 @@ static void testSaved() {
     CHECK(!empty.getModified());
 }
 
+static void testBackdrop() {
+    Window window{"backdrop", 300, 200};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    ui.add(column({}, label({nullptr, nullptr}, "x")));
+    CHECK(ui.setStyle("window { backdrop: mica; background: transparent; }"));
+    UiAccess::paint(ui);
+    CHECK(ui.setStyle("window { backdrop: none; }"));
+    CHECK(!ui.setStyle("window { backdrop: glass; }"));
+    CHECK(ui.getError().find("backdrop") != std::string::npos);
+}
+
 static void testGoToLine() {
     Window window{"goto", 400, 300};
     Renderer renderer{window};
@@ -944,6 +957,7 @@ int main() {
     testReplace();
     testGetSetText();
     testSaved();
+    testBackdrop();
     testGoToLine();
     testWordWrap();
     testColumn();

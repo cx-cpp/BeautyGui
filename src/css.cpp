@@ -1000,6 +1000,11 @@ LookSetter parseLook(const std::string& name, const std::string& value, bool& kn
             l.no_shadow = shadows.empty();
         };
     }
+    if (name == "backdrop") {
+        bool mica = false;
+        if (!pick<bool>(value, {{"mica", true}, {"none", false}}, mica)) return nullptr;
+        return [mica](Look& l, bool) { l.mica = mica; };
+    }
     if (name == "transition") {
         std::vector<Transition> transitions;
         if (!parseTransitions(value, transitions)) return nullptr;
