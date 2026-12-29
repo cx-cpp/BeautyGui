@@ -89,6 +89,30 @@ Key keyFromName(const std::string& name) {
     return Key::None;
 }
 
+std::string keyText(const Event& e) {
+    std::string name;
+    int k = static_cast<int>(e.key);
+    if (e.key >= Key::A && e.key <= Key::Z)
+        name = std::string(1, static_cast<char>('A' + k - static_cast<int>(Key::A)));
+    else if (e.key >= Key::Num0 && e.key <= Key::Num9)
+        name = std::string(1, static_cast<char>('0' + k - static_cast<int>(Key::Num0)));
+    else if (e.key >= Key::F1 && e.key <= Key::F12)
+        name = "F" + std::to_string(k - static_cast<int>(Key::F1) + 1);
+    else {
+        static const std::pair<Key, const char*> names[] = {
+            {Key::Escape, "Esc"}, {Key::Enter, "Enter"}, {Key::Tab, "Tab"},     {Key::Backspace, "Backspace"}, {Key::Delete, "Del"},
+            {Key::Left, "Left"},  {Key::Right, "Right"}, {Key::Up, "Up"},       {Key::Down, "Down"},           {Key::Home, "Home"},
+            {Key::End, "End"},    {Key::PageUp, "PageUp"}, {Key::PageDown, "PageDown"}, {Key::Insert, "Insert"}, {Key::Space, "Space"},
+            {Key::Minus, "Minus"}, {Key::Equal, "="},    {Key::Comma, ","},     {Key::Period, "."},            {Key::Slash, "/"},
+            {Key::Plus, "Plus"},
+        };
+        for (const auto& [key, text] : names)
+            if (key == e.key) name = text;
+    }
+    if (name.empty()) return name;
+    return std::string(e.ctrl ? "Ctrl+" : "") + (e.shift ? "Shift+" : "") + (e.alt ? "Alt+" : "") + name;
+}
+
 Shortcut parseShortcut(std::string text) {
     text.erase(std::remove(text.begin(), text.end(), ' '), text.end());
     Shortcut s;
@@ -7082,6 +7106,10 @@ void Ui::handle(const Event& e) {
             }
             break;
         case EventType::KeyDown:
+            if (tellKey(e)) {
+                dirty_ = true;
+                break;
+            }
             if (e.key == Key::Escape && popupOpen()) {
                 closePopups();
                 aiming_ = false;
@@ -8150,6 +8178,50 @@ void Ui::tellCursors() {
             if (w >= cursor_watch_.size() || cursor_watch_[w].link->node != node) break;
         }
     }
+}
+
+void Ui::setFocus(const std::string& id) {
+    Node* node = lookup(id);
+    if (!node) return;
+    layout();
+    std::vector<Node*> nodes;
+    collectFocusable(*node, nodes, true);
+    if (nodes.empty()) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has nothing that takes focus");
+        return;
+    }
+    setFocus(nodes.front());
+    revealFocus();
+    dirty_ = true;
+}
+
+void Ui::bindKey(const std::string& id, std::function<void(const std::string&)> function) {
+    Node* node = lookup(id);
+    if (!node) return;
+    if (node->user_key) {
+        *node->user_key = std::move(function);
+        return;
+    }
+    node->user_key = std::make_shared<std::function<void(const std::string&)>>(std::move(function));
+    key_watch_.push_back(linkTo(node));
+}
+
+bool Ui::tellKey(const Event& e) {
+    if (!focused_ || key_watch_.empty()) return false;
+    std::string name = keyText(e);
+    if (name.empty()) return false;
+    std::vector<std::function<void(const std::string&)>> calls;
+    for (std::size_t i = 0; i < key_watch_.size(); ++i) {
+        Node* node = key_watch_[i]->node;
+        if (!node) {
+            key_watch_.erase(key_watch_.begin() + static_cast<std::ptrdiff_t>(i--));
+            continue;
+        }
+        if (node->user_key && *node->user_key && owns(*node, focused_)) calls.push_back(*node->user_key);
+    }
+    Node* before = focused_;
+    for (const auto& call : calls) call(name);
+    return !calls.empty() && focused_ != before;
 }
 
 void Ui::bindFiles(const std::string& id, std::function<void(const std::vector<std::string>&)> function) {

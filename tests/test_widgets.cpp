@@ -762,6 +762,52 @@ static void testCursor() {
     CHECK(ui.getError().find("'plain' (label) has no cursor event") != std::string::npos);
 }
 
+static void testFocusAndKey() {
+    Window window{"focus-key", 500, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    std::vector<NodePtr> docs;
+    docs.push_back(textarea({nullptr, nullptr}, "", "first"));
+    docs.push_back(textarea({nullptr, nullptr}, "", "second"));
+    ui.add(column({}, row({"find-bar", nullptr}, input({"find-text", nullptr}, "Find", ""), button({"find-close", nullptr, nullptr}, "Close", nullptr)), pages({"documents", nullptr}, std::move(docs), 1)));
+    ui.setVisible("find-bar", false);
+    std::vector<std::string> keys;
+    ui.onKey("find-bar", [&keys](Ui& self, const std::string& key) {
+        keys.push_back(key);
+        if (key != "Esc") return;
+        self.setVisible("find-bar", false);
+        self.setFocus("documents");
+    });
+    UiAccess::paint(ui);
+    ui.setVisible("find-bar", true);
+    ui.setFocus("find-text");
+    typeText(ui, "abc");
+    CHECK(ui.getText("find-text") == "abc");
+    press(ui, Key::Enter, false, true);
+    press(ui, Key::Tab);
+    press(ui, Key::A, true);
+    CHECK((keys == std::vector<std::string>{"Shift+Enter", "Tab", "Ctrl+A"}));
+    press(ui, Key::Escape);
+    CHECK(keys.back() == "Esc" && !findText(ui, "Close"));
+    typeText(ui, "X");
+    CHECK(ui.findPages("documents").findTextarea(1).getText().find('X') != std::string::npos);
+    CHECK(ui.findPages("documents").findTextarea(0).getText() == "first");
+    std::size_t count = keys.size();
+    press(ui, Key::B);
+    CHECK(keys.size() == count);
+    int other = 0;
+    ui.onKey("find-bar", [&other](Ui&, const std::string&) { ++other; });
+    ui.setVisible("find-bar", true);
+    ui.setFocus("find-bar");
+    press(ui, Key::F3);
+    CHECK(other == 1 && keys.size() == count);
+    ui.setFocus("nothing-here");
+    ui.add(label({"plain", nullptr}, "plain"));
+    ui.setFocus("plain");
+    CHECK(ui.getError().find("'plain' (label) has nothing that takes focus") != std::string::npos);
+}
+
 static void testFonts() {
     std::vector<std::string> families = systemFonts();
     CHECK(!families.empty());
@@ -822,6 +868,7 @@ int main() {
     testCtrlWheel();
     testZoom();
     testCursor();
+    testFocusAndKey();
     testFonts();
     if (failed) {
         std::printf("%d FAILED\n", failed);
