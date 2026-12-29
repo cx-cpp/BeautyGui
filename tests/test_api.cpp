@@ -309,6 +309,9 @@ static void testItemList() {
     f.ui.onClick("clear-recent", [](Ui& ui) { ui.change("recent", std::vector<std::string>{}); });
     int extra = -1;
     f.ui.onClick("choices", [&extra](Ui&, int index, int base) { extra = base + index; }, 10);
+    int plain = 0;
+    f.ui.onClick("choices", [&plain](Ui& ui) { plain += static_cast<int>(ui.getText("choices").size()); });
+    f.ui.onClick("choices", [&extra](Ui&, int index, int base) { extra = base + index; }, 10);
     CHECK(f.ui.getText("recent").empty());
     clickText(f.ui, "File");
     clickText(f.ui, "Recent");
@@ -336,6 +339,21 @@ static void testItemList() {
     clickText(f.ui, "Body", 1, MouseButton::Right);
     clickText(f.ui, "two");
     CHECK(extra == 11 && f.ui.getText("choices") == "two");
+    CHECK(plain == 0);
+    f.ui.onClick("choices", [&plain](Ui& ui) { plain += static_cast<int>(ui.getText("choices").size()); });
+    clickText(f.ui, "Body", 1, MouseButton::Right);
+    clickText(f.ui, "one");
+    CHECK(plain == 3 && extra == 11 && f.ui.getText("choices") == "one");
+    f.ui.onClick("choices", [&plain](Ui&, int index) { plain += 100 + index; });
+    clickText(f.ui, "Body", 1, MouseButton::Right);
+    clickText(f.ui, "two");
+    CHECK(plain == 104);
+    f.ui.onClick("choices", [&plain](Ui&) { plain += 1000; });
+    clickText(f.ui, "Body", 1, MouseButton::Right);
+    clickText(f.ui, "two");
+    CHECK(plain == 1104 && f.ui.getError().empty());
+    f.ui.onSubmit("choices", [](Ui&) {});
+    CHECK(f.ui.getError().find("'choices' (itemlist) has no submit event") != std::string::npos);
 }
 
 static void testMenuOpen() {
