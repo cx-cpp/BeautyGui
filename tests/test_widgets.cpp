@@ -494,6 +494,78 @@ static void testGetSetText() {
     CHECK(empty.getText().empty());
 }
 
+static void testSaved() {
+    Window window{"saved", 500, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    std::vector<NodePtr> docs;
+    docs.push_back(textarea({"first", nullptr}, "", "x"));
+    docs.push_back(textarea({"second", nullptr}, "", ""));
+    ui.add(column({}, pages({"docs", nullptr}, std::move(docs), 0)));
+    std::vector<int> changed;
+    ui.onChange("docs", [&changed](Ui& self) { changed.push_back(self.getIndex("docs")); });
+    TextArea box = ui.findTextarea("first");
+    CHECK(!box.getModified());
+    ui.setFocus("first");
+    press(ui, Key::End);
+    typeText(ui, "a");
+    typeText(ui, "a");
+    CHECK(box.getModified());
+    box.setSaved();
+    CHECK(!box.getModified());
+    typeText(ui, "a");
+    typeText(ui, "a");
+    CHECK(box.getModified() && box.getText() == "xaaaa");
+    for (int i = 0; i < 2; ++i) press(ui, Key::Backspace);
+    CHECK(box.getText() == "xaa" && !box.getModified());
+    press(ui, Key::Backspace);
+    CHECK(box.getText() == "xa" && box.getModified());
+    box.undo();
+    CHECK(box.getText() == "xaaaa" && box.getModified());
+    box.undo();
+    CHECK(box.getText() == "x" && box.getModified());
+    box.redo();
+    CHECK(box.getText() == "xaaaa" && box.getModified());
+    box.setText("xaa");
+    CHECK(!box.getModified());
+    box.undo();
+    CHECK(box.getModified());
+    box.redo();
+    CHECK(!box.getModified());
+    std::size_t before = changed.size();
+    press(ui, Key::Backspace);
+    box.undo();
+    box.redo();
+    press(ui, Key::Z, true);
+    press(ui, Key::Y, true);
+    press(ui, Key::Home);
+    press(ui, Key::Delete);
+    box.replace("q");
+    CHECK(changed.size() == before + 7);
+    for (std::size_t i = before; i < changed.size(); ++i) CHECK(changed[i] == 0);
+    box.setText("fresh");
+    CHECK(!box.getModified() && box.canUndo());
+    box.setText("fresh");
+    CHECK(!box.getModified());
+    typeText(ui, "!");
+    box.setText("fresh!");
+    CHECK(!box.getModified());
+    ui.change("docs", 1);
+    TextArea other = ui.findTextarea("second");
+    ui.setFocus("second");
+    typeText(ui, "b");
+    press(ui, Key::Backspace);
+    CHECK(other.getText().empty() && !other.getModified() && !box.getModified());
+    other.undo();
+    CHECK(other.getText() == "b" && other.getModified());
+    other.undo();
+    CHECK(other.getText().empty() && !other.getModified());
+    TextArea empty;
+    empty.setSaved();
+    CHECK(!empty.getModified());
+}
+
 static void testGoToLine() {
     Window window{"goto", 400, 300};
     Renderer renderer{window};
@@ -868,6 +940,7 @@ int main() {
     testFind();
     testReplace();
     testGetSetText();
+    testSaved();
     testGoToLine();
     testWordWrap();
     testColumn();

@@ -286,6 +286,8 @@ public:
     virtual unsigned editState() const;
     virtual bool findText(const std::string& text, const FindOptions& options);
     virtual void setModified(bool modified);
+    virtual void markSaved();
+    virtual bool unsaved() const;
     virtual void replaceText(const std::string& text);
     virtual std::string selection() const;
     virtual int textLines() const;
@@ -443,6 +445,8 @@ public:
     explicit operator bool() const;
     std::string getText() const;
     void setText(std::string text) const;
+    void setSaved() const;
+    bool getModified() const;
     void undo() const;
     void redo() const;
     void cut() const;
