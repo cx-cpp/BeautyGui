@@ -8108,9 +8108,11 @@ void Ui::bindCursor(const std::string& id, std::function<void(int)> function) {
             watch.function = std::move(function);
             return;
         }
-    CursorWatch watch{link, pages, node->cursorAt(), std::move(function)};
+    CursorWatch watch{link, pages, node->cursorAt(), -1, nullptr, std::move(function)};
     if (pages) {
         auto* tabs = static_cast<Tabs*>(node);
+        watch.shown = tabs->count() == 0 ? -1 : tabs->current();
+        watch.shown_page = watch.shown < 0 ? nullptr : tabs->children[static_cast<std::size_t>(watch.shown) + 1].get();
         for (int i = 0; i < tabs->count(); ++i)
             if (Node* box = firstOfType(*tabs->children[static_cast<std::size_t>(i) + 1], "textarea")) box->page_cursor = box->cursorAt();
     }
@@ -8133,9 +8135,16 @@ void Ui::tellCursors() {
             continue;
         }
         auto* tabs = static_cast<Tabs*>(node);
+        int shown = tabs->count() == 0 ? -1 : tabs->current();
+        const Node* page = shown < 0 ? nullptr : tabs->children[static_cast<std::size_t>(shown) + 1].get();
+        bool switched = shown != cursor_watch_[w].shown || page != cursor_watch_[w].shown_page;
+        cursor_watch_[w].shown = shown;
+        cursor_watch_[w].shown_page = page;
         for (int i = 0; i < tabs->count(); ++i) {
             Node* box = firstOfType(*tabs->children[static_cast<std::size_t>(i) + 1], "textarea");
-            if (!box || box->page_cursor == box->cursorAt()) continue;
+            if (!box) continue;
+            bool moved = box->page_cursor != box->cursorAt();
+            if (!moved && !(switched && i == shown)) continue;
             box->page_cursor = box->cursorAt();
             if (function) function(i);
             if (w >= cursor_watch_.size() || cursor_watch_[w].link->node != node) break;
