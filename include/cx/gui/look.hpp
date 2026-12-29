@@ -37,7 +37,6 @@ struct Look {
     ImageFit object_fit{ImageSize::Fill, {}, {}, {50, Length::Unit::Percent}, {50, Length::Unit::Percent}, false, false};
     std::vector<Shadow> shadows;
     bool no_shadow = false;
-    bool mica = false;
     std::vector<Transition> transitions;
     std::optional<Cursor> cursor;
     std::optional<Color> accent;
