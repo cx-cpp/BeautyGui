@@ -518,7 +518,9 @@ static void testSaved() {
     typeText(ui, "a");
     CHECK(box.getModified() && box.getText() == "xaaaa");
     for (int i = 0; i < 2; ++i) press(ui, Key::Backspace);
-    CHECK(box.getText() == "xaa" && box.getModified());
+    CHECK(box.getText() == "xaa" && !box.getModified());
+    press(ui, Key::Backspace);
+    CHECK(box.getText() == "xa" && box.getModified());
     box.undo();
     CHECK(box.getText() == "xaaaa" && box.getModified());
     box.undo();
@@ -554,7 +556,7 @@ static void testSaved() {
     ui.setFocus("second");
     typeText(ui, "b");
     press(ui, Key::Backspace);
-    CHECK(other.getText().empty() && other.getModified() && !box.getModified());
+    CHECK(other.getText().empty() && !other.getModified() && !box.getModified());
     other.undo();
     CHECK(other.getText() == "b" && other.getModified());
     other.undo();

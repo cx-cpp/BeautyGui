@@ -419,9 +419,10 @@ protected:
     void markSaved() override {
         refresh();
         saved_at_ = at_;
+        saved_ = value_;
     }
 
-    bool unsaved() const override { return at_ != saved_at_; }
+    bool unsaved() const override { return at_ != saved_at_ && (value_.size() != saved_.size() || value_ != saved_); }
 
     void setModified(bool modified) override {
         refresh();
