@@ -308,6 +308,7 @@ Window::Window(const char* title, int width, int height, const WindowOptions& o)
 Window::Window(const char* title, int width, int height, const WindowOptions& o, int x, int y) : impl_(std::make_unique<Impl>()) {
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         impl_->error = SDL_GetError();
         return;
