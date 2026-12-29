@@ -2,8 +2,7 @@
 
 English | [한국어](README.ko.md)
 
-BeautyGui (`cx::gui`) is a C++20 library for desktop applications. A program describes each part of a window as a `Component`: a `make` function that returns the widgets, and a `behave` function that registers what happens when the user acts on them. Widgets are styled with CSS.
-
+BeautyGui (`cx::gui`) is a C++20 library for desktop applications.
 ## Features
 
 - Widgets for layout, text, buttons, text input, numbers, lists, tables, trees, tabs, dialogs and menus
