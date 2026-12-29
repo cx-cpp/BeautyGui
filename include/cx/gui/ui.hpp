@@ -923,6 +923,8 @@ private:
         std::shared_ptr<detail::Link> link;
         bool pages = false;
         std::size_t last = 0;
+        int shown = -1;
+        const detail::Node* shown_page = nullptr;
         std::function<void(int)> function;
     };
     std::vector<CursorWatch> cursor_watch_;
