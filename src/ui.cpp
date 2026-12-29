@@ -2560,7 +2560,12 @@ public:
         rebuild();
     }
 
-    const char* type() const override { return ""; }
+    const char* type() const override { return "itemlist"; }
+
+    bool addOnClick(std::function<void()> f) override {
+        on_pick = [f = std::move(f)](int) { f(); };
+        return true;
+    }
 
     std::optional<Color> background(const TextStyle&) const override { return std::nullopt; }
 
@@ -8115,6 +8120,7 @@ void Ui::bindIndex(const std::string& id, On event, std::function<void(int)> fun
     }
     if (event == On::Click)
         if (auto* list = dynamic_cast<ItemList*>(node)) {
+            node->user_on[static_cast<int>(On::Click)] = nullptr;
             list->on_pick = std::move(function);
             ok = true;
         }
