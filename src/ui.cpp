@@ -7315,7 +7315,7 @@ void Ui::paint() {
     Color back = kBackground;
     std::optional<Color> own = content.look.background;
     if (start.animation) own = glideBackground(content, own.value_or(kBackground), animation_);
-    if (own) back = mix(back, *own, static_cast<float>(own->a) / 255);
+    if (own) back = window_.seeThrough() ? *own : mix(back, *own, static_cast<float>(own->a) / 255);
     renderer_.fill(back.r, back.g, back.b, back.a);
     renderer_.draw(list_);
     renderer_.show();
