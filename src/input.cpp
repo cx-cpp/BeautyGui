@@ -247,6 +247,7 @@ protected:
         std::string value;
         std::size_t cursor = 0;
         std::size_t anchor = 0;
+        std::uint64_t at = 0;
     };
 
     virtual std::size_t indexAt(float x, float y) = 0;
@@ -362,6 +363,7 @@ protected:
         last_edit_ = Edit::None;
         save(Edit::Other);
         value_ = known_ = out;
+        at_ = ++next_at_;
         ++edits_;
         edited_ = true;
         std::size_t at = snap(value_, std::min(view_.cursor, value_.size()));
@@ -414,6 +416,13 @@ protected:
         return (low() != high() ? 1u : 0u) | (undo_.empty() ? 0u : 2u) | (redo_.empty() ? 0u : 4u) | (modified ? 8u : 0u);
     }
 
+    void markSaved() override {
+        refresh();
+        saved_at_ = at_;
+    }
+
+    bool unsaved() const override { return at_ != saved_at_; }
+
     void setModified(bool modified) override {
         refresh();
         forced_modified_ = modified;
@@ -453,6 +462,7 @@ protected:
         known_ = value_;
         saved_ = value_;
         forced_modified_ = false;
+        at_ = saved_at_ = ++next_at_;
         ++edits_;
         undo_.clear();
         redo_.clear();
@@ -500,6 +510,7 @@ protected:
         std::size_t at = low();
         value_.replace(at, high() - at, text);
         known_ = value_;
+        at_ = ++next_at_;
         ++edits_;
         edited_ = true;
         select(at + text.size(), at + text.size());
@@ -508,7 +519,7 @@ protected:
     void save(Edit kind) {
         redo_.clear();
         if (kind == Edit::Other || kind != last_edit_) {
-            undo_.push_back({value_, view_.cursor, view_.anchor});
+            undo_.push_back({value_, view_.cursor, view_.anchor, at_});
             if (undo_.size() > kMaxUndo) undo_.erase(undo_.begin());
         }
         last_edit_ = kind;
@@ -516,10 +527,11 @@ protected:
 
     void restore(std::vector<State>& from, std::vector<State>& to) {
         if (from.empty()) return;
-        to.push_back({value_, view_.cursor, view_.anchor});
+        to.push_back({value_, view_.cursor, view_.anchor, at_});
         State s = std::move(from.back());
         from.pop_back();
         value_ = known_ = s.value;
+        at_ = s.at;
         ++edits_;
         edited_ = true;
         select(s.anchor, s.cursor);
@@ -590,6 +602,9 @@ protected:
     Edit last_edit_ = Edit::None;
     std::vector<State> undo_;
     std::vector<State> redo_;
+    std::uint64_t at_ = 0;
+    std::uint64_t next_at_ = 0;
+    std::uint64_t saved_at_ = 0;
 };
 
 class InputBox : public TextBox {

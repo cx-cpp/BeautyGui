@@ -5680,6 +5680,10 @@ bool Node::findText(const std::string&, const FindOptions&) { return false; }
 
 void Node::setModified(bool) {}
 
+void Node::markSaved() {}
+
+bool Node::unsaved() const { return false; }
+
 void Node::replaceText(const std::string&) {}
 
 std::string Node::selection() const { return {}; }
@@ -7807,10 +7811,19 @@ std::string TextArea::getText() const { return node() && node()->values.text ? *
 
 void TextArea::setText(std::string text) const {
     Node* box = node();
-    if (!box || !box->values.text || *box->values.text == text) return;
-    if (!box->values.text->empty()) selectAll();
-    box->replaceText(text);
+    if (!box || !box->values.text) return;
+    if (*box->values.text != text) {
+        if (!box->values.text->empty()) selectAll();
+        box->replaceText(text);
+    }
+    box->markSaved();
 }
+
+void TextArea::setSaved() const {
+    if (node()) node()->markSaved();
+}
+
+bool TextArea::getModified() const { return node() && node()->unsaved(); }
 
 std::string TextArea::getSelection() const { return node() ? node()->selection() : std::string(); }
 
