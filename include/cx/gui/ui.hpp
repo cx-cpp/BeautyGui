@@ -462,6 +462,8 @@ public:
     void setWordWrap(bool on) const;
     void setFont(const std::string& family) const;
     void setFontSize(int size) const;
+    std::string getFont() const;
+    int getFontSize() const;
     int getZoom() const;
     void setZoom(int percent) const;
 
