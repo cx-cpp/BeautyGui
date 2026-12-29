@@ -145,6 +145,16 @@ Ui& App::open(const std::string& title, int width, int height, const WindowOptio
     bool owned = entry->parent != nullptr;
     entries_.push_back(std::move(entry));
     if (!ui.closed_) applyStyle(ui);
+    if (!ui.closed_ && !options.transparent && ui.wantsBackdrop()) {
+        if (!entries_.empty() && entries_.back()->ui.get() == &ui) {
+            entries_.back()->ui->closed_ = true;
+            entries_.back()->ui->close_told_ = true;
+            entries_.pop_back();
+        }
+        WindowOptions again = options;
+        again.transparent = true;
+        return open(title, width, height, again);
+    }
     if (!ui.closed_ && !owned) {
         std::vector<std::shared_ptr<const Component>> parts = components_;
         for (const auto& part : parts) part->attach(ui);

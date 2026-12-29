@@ -308,6 +308,7 @@ Window::Window(const char* title, int width, int height, const WindowOptions& o)
 Window::Window(const char* title, int width, int height, const WindowOptions& o, int x, int y) : impl_(std::make_unique<Impl>()) {
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         impl_->error = SDL_GetError();
         return;
@@ -423,6 +424,22 @@ void Window::setFrame(FrameTest test) {
     SDL_SetWindowHitTest(impl_->window, test_point, impl_.get());
 }
 
+bool detail::backdropSupported() {
+#ifdef _WIN32
+    static const bool supported = [] {
+        using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        auto get = ntdll ? reinterpret_cast<GetVersion>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion"))) : nullptr;
+        OSVERSIONINFOW info{};
+        info.dwOSVersionInfoSize = sizeof(info);
+        return get && get(&info) == 0 && info.dwMajorVersion >= 10 && info.dwBuildNumber >= 22621;
+    }();
+    return supported;
+#else
+    return false;
+#endif
+}
+
 void Window::setFrameLook(const FrameLook& look) {
     if (!impl_->window || look == impl_->look) return;
     impl_->look = look;
@@ -432,7 +449,16 @@ void Window::setFrameLook(const FrameLook& look) {
     constexpr DWORD corner_attribute = 33;
     DWORD corners = static_cast<DWORD>(look.corners == Corners::Square ? 1 : look.corners == Corners::Round ? 2 : look.corners == Corners::Small ? 3 : 0);
     DwmSetWindowAttribute(window, corner_attribute, &corners, sizeof(corners));
-    MARGINS margins{0, 0, 0, look.shadow ? 1 : 0};
+    bool mica = look.mica && (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_TRANSPARENT);
+    if (detail::backdropSupported()) {
+        constexpr DWORD dark_attribute = 20;
+        constexpr DWORD backdrop_attribute = 38;
+        BOOL dark = mica && SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK;
+        DwmSetWindowAttribute(window, dark_attribute, &dark, sizeof(dark));
+        DWORD backdrop = mica ? 2 : 1;
+        DwmSetWindowAttribute(window, backdrop_attribute, &backdrop, sizeof(backdrop));
+    }
+    MARGINS margins = mica ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, look.shadow ? 1 : 0};
     DwmExtendFrameIntoClientArea(window, &margins);
 #endif
 }
