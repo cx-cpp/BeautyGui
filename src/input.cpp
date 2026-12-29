@@ -155,6 +155,7 @@ public:
             ++font_version_;
             return;
         }
+        if (family == fontFamily()) return;
         std::shared_ptr<const Font> face = familyFont(family);
         if (!face) {
             font_problem_ = "unknown font '" + family + "'\n";

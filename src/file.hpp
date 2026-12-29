@@ -32,6 +32,7 @@ struct FontFace {
 };
 
 const std::vector<FontFace>& systemFaces();
+bool findFace(const std::string& family, FontFace& out);
 std::string familyOf(const std::string& path);
 
 class Font;
