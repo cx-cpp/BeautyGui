@@ -6398,11 +6398,8 @@ Window::FrameLook Ui::frameLook() const {
     else if (title_)
         out.corners = Corners::Round;
     out.shadow = title_ && !content.look.no_shadow;
-    out.backdrop = detail::backdropSupported() ? content.look.backdrop : 0;
     return out;
 }
-
-bool Ui::wantsBackdrop() const { return root_->children.front()->look.backdrop != 0 && detail::backdropSupported(); }
 
 Window::FramePart Ui::framePart(float x, float y) {
     using Part = Window::FramePart;
@@ -7315,7 +7312,7 @@ void Ui::paint() {
     Color back = kBackground;
     std::optional<Color> own = content.look.background;
     if (start.animation) own = glideBackground(content, own.value_or(kBackground), animation_);
-    if (own) back = window_.seeThrough() ? *own : mix(back, *own, static_cast<float>(own->a) / 255);
+    if (own) back = mix(back, *own, static_cast<float>(own->a) / 255);
     renderer_.fill(back.r, back.g, back.b, back.a);
     renderer_.draw(list_);
     renderer_.show();

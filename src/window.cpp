@@ -424,24 +424,6 @@ void Window::setFrame(FrameTest test) {
     SDL_SetWindowHitTest(impl_->window, test_point, impl_.get());
 }
 
-bool Window::seeThrough() const { return impl_->window && (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_TRANSPARENT) != 0; }
-
-bool detail::backdropSupported() {
-#ifdef _WIN32
-    static const bool supported = [] {
-        using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
-        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-        auto get = ntdll ? reinterpret_cast<GetVersion>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion"))) : nullptr;
-        OSVERSIONINFOW info{};
-        info.dwOSVersionInfoSize = sizeof(info);
-        return get && get(&info) == 0 && info.dwMajorVersion >= 10 && info.dwBuildNumber >= 22621;
-    }();
-    return supported;
-#else
-    return false;
-#endif
-}
-
 void Window::setFrameLook(const FrameLook& look) {
     if (!impl_->window || look == impl_->look) return;
     impl_->look = look;
@@ -451,17 +433,7 @@ void Window::setFrameLook(const FrameLook& look) {
     constexpr DWORD corner_attribute = 33;
     DWORD corners = static_cast<DWORD>(look.corners == Corners::Square ? 1 : look.corners == Corners::Round ? 2 : look.corners == Corners::Small ? 3 : 0);
     DwmSetWindowAttribute(window, corner_attribute, &corners, sizeof(corners));
-    int kind = (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_TRANSPARENT) ? look.backdrop : 0;
-    bool see_through = kind != 0;
-    if (detail::backdropSupported()) {
-        constexpr DWORD dark_attribute = 20;
-        constexpr DWORD backdrop_attribute = 38;
-        BOOL dark = see_through && SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK;
-        DwmSetWindowAttribute(window, dark_attribute, &dark, sizeof(dark));
-        DWORD backdrop = kind == 2 ? 3 : kind == 1 ? 2 : 1;
-        DwmSetWindowAttribute(window, backdrop_attribute, &backdrop, sizeof(backdrop));
-    }
-    MARGINS margins = see_through ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, look.shadow ? 1 : 0};
+    MARGINS margins{0, 0, 0, look.shadow ? 1 : 0};
     DwmExtendFrameIntoClientArea(window, &margins);
 #endif
 }
