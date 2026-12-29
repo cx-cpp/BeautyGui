@@ -819,6 +819,7 @@ static void testFonts() {
     ui.setFont(font, 16);
     ui.add(column({}, textarea({"box", nullptr}, "", "mono text"), input({"name", nullptr}, "Name", "field")));
     TextArea box = ui.findTextarea("box");
+    CHECK(box.getFont() == "DejaVu Sans" && box.getFontSize() == 16);
     const Font* before = textsWith(ui, "mono text")[0]->font;
     box.setFont("DejaVu Sans Mono");
     CHECK(ui.getError().empty());
@@ -826,23 +827,28 @@ static void testFonts() {
     CHECK(t.size() == 1 && t[0]->font != before && t[0]->font && t[0]->font->ok());
     CHECK(textsWith(ui, "field")[0]->font == before);
     const Font* mono = t[0]->font;
+    CHECK(box.getFont() == "DejaVu Sans Mono");
     box.setFont("No Such Font");
-    CHECK(ui.getError() == "unknown font 'No Such Font'");
+    CHECK(ui.getError() == "unknown font 'No Such Font'" && box.getFont() == "DejaVu Sans Mono");
     CHECK(textsWith(ui, "mono text")[0]->font == mono);
     box.setFontSize(20);
-    CHECK(textsWith(ui, "mono text")[0]->size == 20);
+    CHECK(textsWith(ui, "mono text")[0]->size == 20 && box.getFontSize() == 20);
+    box.setZoom(150);
+    CHECK(textsWith(ui, "mono text")[0]->size == 30 && box.getFontSize() == 20);
+    box.setZoom(100);
     CHECK(ui.setStyle("textarea { font-size: 12px; }"));
     CHECK(textsWith(ui, "mono text")[0]->size == 20);
     box.setFontSize(0);
-    CHECK(textsWith(ui, "mono text")[0]->size == 12);
+    CHECK(textsWith(ui, "mono text")[0]->size == 12 && box.getFontSize() == 12);
     box.setFont("");
-    CHECK(textsWith(ui, "mono text")[0]->font == before);
+    CHECK(textsWith(ui, "mono text")[0]->font == before && box.getFont() == "DejaVu Sans");
     Input name = ui.findInput("name");
     name.setFont("DejaVu Sans Mono");
     name.setFontSize(24);
     CHECK(textsWith(ui, "field")[0]->size == 24 && textsWith(ui, "field")[0]->font != before);
     TextArea empty;
     empty.setFont("DejaVu Sans Mono");
+    CHECK(empty.getFont().empty() && empty.getFontSize() == 0);
 }
 
 int main() {

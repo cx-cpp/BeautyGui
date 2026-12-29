@@ -7841,6 +7841,10 @@ void TextArea::setFontSize(int size) const {
     if (node()) node()->setFontPixels(size);
 }
 
+std::string TextArea::getFont() const { return node() ? node()->fontFamily() : std::string(); }
+
+int TextArea::getFontSize() const { return node() ? node()->fontPixels() : 0; }
+
 Input::operator bool() const { return node() != nullptr; }
 
 void Input::undo() const { editBox(node(), Key::Z); }
