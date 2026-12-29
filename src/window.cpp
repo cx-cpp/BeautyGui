@@ -449,16 +449,17 @@ void Window::setFrameLook(const FrameLook& look) {
     constexpr DWORD corner_attribute = 33;
     DWORD corners = static_cast<DWORD>(look.corners == Corners::Square ? 1 : look.corners == Corners::Round ? 2 : look.corners == Corners::Small ? 3 : 0);
     DwmSetWindowAttribute(window, corner_attribute, &corners, sizeof(corners));
-    bool mica = look.mica && (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_TRANSPARENT);
+    int kind = (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_TRANSPARENT) ? look.backdrop : 0;
+    bool see_through = kind != 0;
     if (detail::backdropSupported()) {
         constexpr DWORD dark_attribute = 20;
         constexpr DWORD backdrop_attribute = 38;
-        BOOL dark = mica && SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK;
+        BOOL dark = see_through && SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK;
         DwmSetWindowAttribute(window, dark_attribute, &dark, sizeof(dark));
-        DWORD backdrop = mica ? 2 : 1;
+        DWORD backdrop = kind == 2 ? 3 : kind == 1 ? 2 : 1;
         DwmSetWindowAttribute(window, backdrop_attribute, &backdrop, sizeof(backdrop));
     }
-    MARGINS margins = mica ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, look.shadow ? 1 : 0};
+    MARGINS margins = see_through ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, look.shadow ? 1 : 0};
     DwmExtendFrameIntoClientArea(window, &margins);
 #endif
 }

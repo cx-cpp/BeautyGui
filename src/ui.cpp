@@ -6398,11 +6398,11 @@ Window::FrameLook Ui::frameLook() const {
     else if (title_)
         out.corners = Corners::Round;
     out.shadow = title_ && !content.look.no_shadow;
-    out.mica = content.look.mica && detail::backdropSupported();
+    out.backdrop = detail::backdropSupported() ? content.look.backdrop : 0;
     return out;
 }
 
-bool Ui::wantsBackdrop() const { return root_->children.front()->look.mica && detail::backdropSupported(); }
+bool Ui::wantsBackdrop() const { return root_->children.front()->look.backdrop != 0 && detail::backdropSupported(); }
 
 Window::FramePart Ui::framePart(float x, float y) {
     using Part = Window::FramePart;
