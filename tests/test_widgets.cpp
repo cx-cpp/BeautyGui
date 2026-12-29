@@ -914,6 +914,9 @@ static void testFonts() {
     CHECK(textsWith(ui, "mono text")[0]->size == 12 && box.getFontSize() == 12);
     box.setFont("");
     CHECK(textsWith(ui, "mono text")[0]->font == before && box.getFont() == "DejaVu Sans");
+    box.setFont(box.getFont());
+    t = textsWith(ui, "mono text");
+    CHECK(ui.getError().empty() && box.getFont() == "DejaVu Sans" && t[0]->font && t[0]->font->ok());
     Input name = ui.findInput("name");
     name.setFont("DejaVu Sans Mono");
     name.setFontSize(24);
