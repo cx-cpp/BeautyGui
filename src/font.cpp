@@ -18,6 +18,29 @@ unsigned g_next_id = 0;
 
 bool validSize(int size) { return size > 0 && size <= kMaxSize; }
 
+bool invisible(std::uint32_t c) { return c == 0x200C || c == 0x200D || (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF); }
+
+const std::vector<std::string>& fallbackFamilies() {
+#ifdef _WIN32
+    static const std::vector<std::string> names = {"Segoe UI Emoji", "Segoe UI Symbol"};
+#elif defined(__APPLE__)
+    static const std::vector<std::string> names = {"Apple Symbols"};
+#else
+    static const std::vector<std::string> names = {"Noto Emoji", "Noto Sans Symbols 2", "Noto Sans Symbols", "DejaVu Sans"};
+#endif
+    return names;
+}
+
+const std::vector<std::shared_ptr<const Font>>& fallbackFonts() {
+    static const std::vector<std::shared_ptr<const Font>> fonts = [] {
+        std::vector<std::shared_ptr<const Font>> found;
+        for (const std::string& family : fallbackFamilies())
+            if (auto font = familyFont(family); font && font->ok()) found.push_back(font);
+        return found;
+    }();
+    return fonts;
+}
+
 }  // namespace
 
 struct Font::Impl {
@@ -28,7 +51,16 @@ struct Font::Impl {
     unsigned id = 0;
 
     float scale(int size) const { return stbtt_ScaleForPixelHeight(&info, static_cast<float>(size)); }
+
+    bool has(std::uint32_t codepoint) const { return stbtt_FindGlyphIndex(&info, static_cast<int>(codepoint)) != 0; }
 };
+
+const Font::Impl* Font::faceFor(std::uint32_t codepoint) const {
+    if (codepoint < 0x80 || impl_->has(codepoint)) return impl_.get();
+    for (const auto& font : fallbackFonts())
+        if (font.get() != this && font->impl_->has(codepoint)) return font->impl_.get();
+    return invisible(codepoint) ? nullptr : impl_.get();
+}
 
 Font::Font() : impl_(std::make_unique<Impl>()) { impl_->id = ++g_next_id; }
 
@@ -115,13 +147,15 @@ const std::string& Font::error() const { return impl_->error; }
 
 float Font::measure(const std::string& text, int size) const {
     if (!impl_->loaded || !validSize(size)) return 0;
-    float scale = impl_->scale(size);
     float width = 0;
     for (std::size_t i = 0; i < text.size();) {
+        std::uint32_t codepoint = nextCodepoint(text, i);
+        const Impl* face = faceFor(codepoint);
+        if (!face) continue;
         int advance = 0;
         int bearing = 0;
-        stbtt_GetCodepointHMetrics(&impl_->info, static_cast<int>(nextCodepoint(text, i)), &advance, &bearing);
-        width += static_cast<float>(advance) * scale;
+        stbtt_GetCodepointHMetrics(&face->info, static_cast<int>(codepoint), &advance, &bearing);
+        width += static_cast<float>(advance) * face->scale(size);
     }
     return width;
 }
@@ -141,18 +175,19 @@ unsigned Font::id() const { return impl_->id; }
 
 bool Font::glyph(std::uint32_t codepoint, int size, Glyph& out) const {
     if (!impl_->loaded || !validSize(size)) return false;
-    float scale = impl_->scale(size);
+    out = Glyph{};
+    const Impl* face = faceFor(codepoint);
+    if (!face) return true;
+    float scale = face->scale(size);
     int advance = 0;
     int bearing = 0;
-    stbtt_GetCodepointHMetrics(&impl_->info, static_cast<int>(codepoint), &advance, &bearing);
-
-    out = Glyph{};
+    stbtt_GetCodepointHMetrics(&face->info, static_cast<int>(codepoint), &advance, &bearing);
     out.advance = static_cast<float>(advance) * scale;
     int w = 0;
     int h = 0;
     int xoff = 0;
     int yoff = 0;
-    unsigned char* bitmap = stbtt_GetCodepointBitmap(&impl_->info, 0, scale, static_cast<int>(codepoint), &w, &h, &xoff, &yoff);
+    unsigned char* bitmap = stbtt_GetCodepointBitmap(&face->info, 0, scale, static_cast<int>(codepoint), &w, &h, &xoff, &yoff);
     if (bitmap) {
         if (w > 0 && h > 0) {
             out.width = w;
