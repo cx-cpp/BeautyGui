@@ -3,13 +3,36 @@ on:
   push:
     branches: [claude-2026-12-31-msvc]
 jobs:
-  msvc:
+  vs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, config: Release, toolset: "" }
+          - { os: windows-latest, config: Debug, toolset: "" }
+          - { os: windows-2022, config: Release, toolset: "-T v142" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fonts for tests
+        run: |
+          Invoke-WebRequest https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip -OutFile dv.zip
+          Expand-Archive dv.zip dv
+          New-Item -ItemType Directory -Force \usr\share\fonts\truetype\dejavu | Out-Null
+          Copy-Item dv\dejavu-fonts-ttf-2.37\ttf\DejaVuSans*.ttf \usr\share\fonts\truetype\dejavu\
+      - name: Configure
+        run: cmake -S . -B build -A x64 ${{ matrix.toolset }}
+      - name: Build
+        run: cmake --build build --config ${{ matrix.config }} -- /m /v:minimal
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
+  ninja:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Configure
-        run: cmake -S . -B build -A x64
-      - name: Build
-        run: cmake --build build --config Release -- /m /v:minimal
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Build with Ninja and cl
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl || exit /b 1
+          cmake --build build || exit /b 1
