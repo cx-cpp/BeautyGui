@@ -1,4 +1,5 @@
 #pragma once
+#include <concepts>
 #include <cstdint>
 #include <cstddef>
 #include <functional>
@@ -93,6 +94,16 @@ struct SidebarItem {
     std::string icon;
 };
 
+struct Cell {
+    Cell(const char* text = "", const char* icon = "") : text(text ? text : ""), icon(icon ? icon : "") {}
+    Cell(std::string text, std::string icon = {}) : text(std::move(text)), icon(std::move(icon)) {}
+
+    std::string text;
+    std::string icon;
+
+    bool operator==(const Cell&) const = default;
+};
+
 namespace detail {
 
 class Name {
@@ -129,7 +140,7 @@ struct Values {
     std::function<double()> get_number;
     std::function<void(double)> set_number;
     std::vector<std::string>* items = nullptr;
-    std::vector<std::vector<std::string>>* rows = nullptr;
+    std::vector<std::vector<Cell>>* rows = nullptr;
     std::vector<TreeNode>* tree = nullptr;
     std::vector<SidebarItem>* sidebar = nullptr;
 };
@@ -393,7 +404,17 @@ NodePtr spin(Attrs attrs, Min min, Max max, Value value) {
 }
 
 NodePtr list(Attrs attrs, std::vector<std::string> items, int index);
-NodePtr table(Attrs attrs, std::vector<std::string> headers, std::vector<std::vector<std::string>> rows, int index);
+NodePtr table(Attrs attrs, std::vector<std::string> headers, std::vector<std::vector<Cell>> rows, int index);
+
+namespace detail {
+std::vector<std::vector<Cell>> toCells(const std::vector<std::vector<std::string>>& rows);
+}  // namespace detail
+
+template <class R>
+    requires std::same_as<std::remove_cvref_t<R>, std::vector<std::vector<std::string>>>
+NodePtr table(Attrs attrs, std::vector<std::string> headers, R&& rows, int index) {
+    return table(std::move(attrs), std::move(headers), detail::toCells(rows), index);
+}
 NodePtr tree(Attrs attrs, std::vector<TreeNode> nodes, int index);
 
 NodePtr tabBar(Attrs attrs, std::vector<std::string> tabs, int index);
@@ -662,7 +683,14 @@ public:
     void change(const std::string& id, int index);
     void change(const std::string& id, double number);
     void change(const std::string& id, std::vector<std::string> items);
-    void change(const std::string& id, std::vector<std::vector<std::string>> rows);
+    void change(const std::string& id, std::vector<int> indices);
+    void change(const std::string& id, std::vector<std::vector<Cell>> rows);
+
+    template <class R>
+        requires std::same_as<std::remove_cvref_t<R>, std::vector<std::vector<std::string>>>
+    void change(const std::string& id, R&& rows) {
+        change(id, detail::toCells(rows));
+    }
     void change(const std::string& id, std::vector<TreeNode> nodes);
     void change(const std::string& id, std::vector<SidebarItem> items);
     void change(const std::string& id, std::vector<NodePtr> children);
@@ -670,6 +698,8 @@ public:
     std::string getText(const std::string& id);
     bool getChecked(const std::string& id);
     int getIndex(const std::string& id);
+    std::vector<int> getIndices(const std::string& id);
+    std::vector<std::string> getRow(const std::string& id);
     double getNumber(const std::string& id);
 
     void setEnabled(const std::string& id, bool enabled);
