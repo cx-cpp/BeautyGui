@@ -38,3 +38,29 @@ jobs:
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl || exit /b 1
           cmake --build build || exit /b 1
+  clangcl:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -A x64 -T ClangCL
+      - name: Build
+        run: cmake --build build --config Release -- /m /v:minimal
+  vs2019-cmake320:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: CMake 3.20
+        run: |
+          Invoke-WebRequest https://github.com/Kitware/CMake/releases/download/v3.20.6/cmake-3.20.6-windows-x86_64.zip -OutFile cm.zip
+          Expand-Archive cm.zip D:\cm
+      - name: Build library and a user project with the v142 compiler
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.29
+          set PATH=D:\cm\cmake-3.20.6-windows-x86_64\bin;%PATH%
+          cmake --version
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl || exit /b 1
+          cmake --build build || exit /b 1
+          cmake -S .github\consumer -B consumer -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl -DCX_GUI_DIR=%CD% || exit /b 1
+          cmake --build consumer || exit /b 1
