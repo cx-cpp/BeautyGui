@@ -280,6 +280,59 @@ static void testCells() {
     CHECK(ui.getError().empty());
 }
 
+static void testReveal() {
+    Window window{"table", 400, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    Rows rows;
+    for (int i = 0; i < 12; ++i) rows.push_back({"row" + std::to_string(i), std::to_string(i)});
+    ui.add(column({}, table({"table", nullptr}, {"Name", "Size"}, rows, 0)));
+    CHECK(ui.setStyle(kSheet));
+    CHECK(text(ui, "row0") && !text(ui, "row10"));
+    ui.change("table", std::vector<int>{1, 10});
+    CHECK(text(ui, "row10") && !text(ui, "row0"));
+}
+
+static void testDragOut() {
+    Fixture f;
+    std::vector<std::string> got;
+    int asks = 0;
+    UiAccess::dragOutHook([&got](const std::vector<std::string>& paths) { got = paths; });
+    f.ui.onDragOut("table", [&asks](Ui& ui) {
+        ++asks;
+        std::vector<std::string> paths;
+        for (int i : ui.getIndices("table")) paths.push_back("/files/" + std::to_string(i));
+        return paths;
+    });
+    auto alpha = text(f.ui, "alpha");
+    auto gamma = text(f.ui, "gamma");
+    mouse(f.ui, EventType::MouseDown, alpha->x, alpha->y + 4);
+    mouse(f.ui, EventType::MouseMove, alpha->x + 2, alpha->y + 5);
+    CHECK(asks == 0);
+    mouse(f.ui, EventType::MouseMove, alpha->x + 30, alpha->y + 4);
+    CHECK(asks == 1 && got == std::vector<std::string>{"/files/1"});
+    mouse(f.ui, EventType::MouseMove, alpha->x + 60, alpha->y + 4);
+    mouse(f.ui, EventType::MouseUp, alpha->x + 60, alpha->y + 4);
+    CHECK(asks == 1);
+    clickWith(f.ui, gamma->x, gamma->y + 4, true, false);
+    CHECK(f.ui.getIndices("table") == (std::vector<int>{1, 2}));
+    mouse(f.ui, EventType::MouseDown, gamma->x, gamma->y + 4);
+    CHECK(f.ui.getIndices("table") == (std::vector<int>{1, 2}));
+    mouse(f.ui, EventType::MouseMove, gamma->x + 30, gamma->y + 4);
+    mouse(f.ui, EventType::MouseUp, gamma->x + 30, gamma->y + 4);
+    CHECK(asks == 2 && got == (std::vector<std::string>{"/files/1", "/files/2"}) && f.ui.getIndices("table") == (std::vector<int>{1, 2}));
+    click(f.ui, gamma->x, gamma->y + 4);
+    CHECK(f.ui.getIndices("table") == std::vector<int>{2} && f.row() == 2);
+    f.ui.onDragOut("table", [](Ui&) { return std::vector<std::string>{}; });
+    got.clear();
+    mouse(f.ui, EventType::MouseDown, alpha->x, alpha->y + 4);
+    mouse(f.ui, EventType::MouseMove, alpha->x + 30, alpha->y + 4);
+    mouse(f.ui, EventType::MouseUp, alpha->x + 30, alpha->y + 4);
+    CHECK(got.empty());
+    UiAccess::dragOutHook(nullptr);
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -292,6 +345,8 @@ int main() {
     testMulti();
     testRight();
     testCells();
+    testReveal();
+    testDragOut();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

@@ -29,6 +29,7 @@ namespace {
 
 bool loose_plus = false;
 bool press_ctrl = false;
+std::function<void(const std::vector<std::string>&)> drag_out_hook;
 bool show_mnemonics = false;
 
 Key parseMnemonic(std::string& label, int& at) {
@@ -4175,6 +4176,8 @@ public:
 
     void press(float x, float y, int clicks, bool shift) override;
 
+    void click() override;
+
     void pressRight();
 
     Node* focusTarget() override;
@@ -4254,6 +4257,7 @@ public:
             if (r >= 0 && r < count()) valid.push_back(r);
         if (current < 0 || current >= count()) current = valid.empty() ? -1 : valid.back();
         anchor_ = current;
+        reveal_ = true;
         apply(std::move(valid), current, false);
     }
 
@@ -4294,6 +4298,14 @@ public:
         int current = value_ >= 0 && value_ < count() ? value_ : dataAt(0);
         if (anchor_ < 0 || anchor_ >= count()) anchor_ = current;
         apply(std::move(pick), current, true);
+    }
+
+    void defer(int data) { deferred_ = data; }
+
+    void settle() {
+        int data = deferred_;
+        deferred_ = -1;
+        if (data >= 0) choose(data);
     }
 
     void rightRow(int data) {
@@ -4656,6 +4668,7 @@ private:
     mutable std::vector<int> selected_;
     mutable int known_ = -2;
     mutable int anchor_ = -1;
+    int deferred_ = -1;
     std::vector<int> shown_picks_;
     std::vector<int> order_;
     std::vector<NodePtr> spare_;
@@ -4756,9 +4769,16 @@ void TableRow::paint(DrawList& list, const TextStyle& style) const {
 
 void TableRow::press(float, float, int clicks, bool shift) {
     int data = owner_.dataAt(index);
+    owner_.defer(-1);
+    if (!press_ctrl && !shift && clicks < 2 && owner_.picked(data) && owner_.picks().size() > 1) {
+        owner_.defer(data);
+        return;
+    }
     owner_.clickRow(data, press_ctrl, shift);
     if (clicks >= 2 && !press_ctrl && !shift) owner_.openRow(data);
 }
+
+void TableRow::click() { owner_.settle(); }
 
 void TableRow::pressRight() { owner_.rightRow(owner_.dataAt(index)); }
 
@@ -7230,6 +7250,8 @@ void Ui::handle(const Event& e) {
     if (e.type == EventType::MouseLeave) mouse_inside_ = false;
     if (e.type == EventType::MouseMove || e.type == EventType::MouseDown || e.type == EventType::MouseUp) hover(e.x, e.y, e.type == EventType::MouseMove);
     if (e.type == EventType::MouseMove && pressed_) pressed_->drag(e.x, e.y);
+    if (e.type == EventType::MouseMove && pressed_ && drag_armed_) dragOut(e.x, e.y);
+    if (e.type == EventType::MouseUp && e.button == MouseButton::Left) drag_armed_ = false;
     if (e.type == EventType::MouseMove && !pressed_) aimTip(tipAt(e.x, e.y));
     if (e.type == EventType::MouseDown || e.type == EventType::MouseWheel || e.type == EventType::KeyDown) dropTip(true);
     Node* focus_before = focused_;
@@ -7256,6 +7278,9 @@ void Ui::handle(const Event& e) {
                         press_ctrl = e.ctrl;
                         node->press(e.x, e.y, e.clicks, e.shift);
                         press_ctrl = false;
+                        press_x_ = e.x;
+                        press_y_ = e.y;
+                        drag_armed_ = true;
                     }
                     node->pressed = true;
                     pressed_ = node;
@@ -8410,6 +8435,43 @@ bool Ui::tellKey(const Event& e) {
     Node* before = focused_;
     for (const auto& call : calls) call(name);
     return !calls.empty() && focused_ != before;
+}
+
+void detail::UiAccess::dragOutHook(std::function<void(const std::vector<std::string>&)> hook) { drag_out_hook = std::move(hook); }
+
+namespace {
+
+Node* dragOwner(Node& node, const Node* target) {
+    if (!owns(node, target)) return nullptr;
+    for (const NodePtr& child : node.children)
+        if (Node* found = dragOwner(*child, target)) return found;
+    return node.on_drag_out && node.isEnabled() ? &node : nullptr;
+}
+
+}  // namespace
+
+void Ui::bindDragOut(const std::string& id, std::function<std::vector<std::string>()> function) {
+    if (Node* node = lookup(id)) node->on_drag_out = std::move(function);
+}
+
+void Ui::dragOut(float x, float y) {
+    constexpr float kReach = 4;
+    if (std::abs(x - press_x_) < kReach && std::abs(y - press_y_) < kReach) return;
+    drag_armed_ = false;
+    Node* owner = nullptr;
+    for (const NodePtr* tree : {&root_, &title_, &bar_, &status_})
+        if (*tree && !owner) owner = dragOwner(**tree, pressed_);
+    if (!owner) return;
+    std::function<std::vector<std::string>()> function = owner->on_drag_out;
+    pressed_->pressed = false;
+    pressed_ = nullptr;
+    dirty_ = true;
+    std::vector<std::string> paths = function();
+    if (paths.empty()) return;
+    if (drag_out_hook)
+        drag_out_hook(paths);
+    else
+        dragFilesOut(paths);
 }
 
 void Ui::bindFiles(const std::string& id, std::function<void(const std::vector<std::string>&)> function) {
