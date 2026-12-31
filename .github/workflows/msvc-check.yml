@@ -1,0 +1,15 @@
+name: msvc-check
+on:
+  push:
+    branches: [claude-2026-12-31-msvc]
+jobs:
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build
+        run: cmake --build build --config Release -- /m /v:minimal
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
