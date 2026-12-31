@@ -20,6 +20,8 @@ jobs:
           Expand-Archive dv.zip dv
           New-Item -ItemType Directory -Force \usr\share\fonts\truetype\dejavu | Out-Null
           Copy-Item dv\dejavu-fonts-ttf-2.37\ttf\DejaVuSans*.ttf \usr\share\fonts\truetype\dejavu\
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Microsoft\Windows\Fonts" | Out-Null
+          Copy-Item dv\dejavu-fonts-ttf-2.37\ttf\DejaVuSans*.ttf "$env:LOCALAPPDATA\Microsoft\Windows\Fonts\"
       - name: Configure
         run: cmake -S . -B build -A x64 ${{ matrix.toolset }}
       - name: Build
