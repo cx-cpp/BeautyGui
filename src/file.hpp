@@ -32,6 +32,7 @@ struct FontFace {
 };
 
 const std::vector<FontFace>& systemFaces();
+bool dragFilesOut(const std::vector<std::string>& paths);
 bool findFace(const std::string& family, FontFace& out);
 std::string familyOf(const std::string& path);
 

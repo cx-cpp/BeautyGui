@@ -473,8 +473,8 @@ static void testIcons() {
     f.ui.add(column({nullptr, nullptr}, icon("icons.close"), icon("close")));
     UiAccess::paint(f.ui);
     std::string error = f.ui.getError();
-    CHECK(error.find("icons.close") == std::string::npos);
-    CHECK(error.find("close") != std::string::npos);
+    CHECK(error.find("icon: icons.close") == std::string::npos);
+    CHECK(error.find("Unknown icon: close (built-in icons are named icons.close)") != std::string::npos);
 }
 
 

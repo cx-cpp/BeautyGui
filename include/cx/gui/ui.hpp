@@ -179,6 +179,7 @@ public:
     bool fixed_enabled = true;
     std::function<bool()> enabled_when;
     std::function<void(const std::vector<std::string>&)> on_drop;
+    std::function<std::vector<std::string>()> on_drag_out;
     std::shared_ptr<std::function<void()>> user_on[6];
     std::shared_ptr<std::function<void(int)>> user_index[6];
     std::size_t page_cursor = static_cast<std::size_t>(-1);
@@ -672,6 +673,12 @@ public:
     }
 
     template <class F, detail::HandlerValue... V>
+        requires(sizeof...(V) <= 1 && std::is_invocable_r_v<std::vector<std::string>, F&, Ui&, V...>)
+    void onDragOut(const std::string& id, F function, V... value) {
+        bindDragOut(id, [this, function = std::move(function), ... value = value]() mutable { return std::vector<std::string>(function(*this, V(value)...)); });
+    }
+
+    template <class F, detail::HandlerValue... V>
         requires(sizeof...(V) <= 1 && std::is_invocable_v<F&, Ui&, V...>)
     void every(int milliseconds, F function, V... value) {
         addTimer(milliseconds, wrap(std::move(function), value...));
@@ -824,6 +831,8 @@ private:
     void bind(const std::string& id, On event, std::function<void()> function);
     void bindIndex(const std::string& id, On event, std::function<void(int)> function);
     void bindFiles(const std::string& id, std::function<void(const std::vector<std::string>&)> function);
+    void bindDragOut(const std::string& id, std::function<std::vector<std::string>()> function);
+    void dragOut(float x, float y);
     void bindCursor(const std::string& id, std::function<void(int)> function);
     void bindKey(const std::string& id, std::function<void(const std::string&)> function);
     bool tellKey(const Event& e);
@@ -920,6 +929,9 @@ private:
     bool asking_close_ = false;
     std::vector<std::unique_ptr<Ask>> asks_;
     std::function<void(const std::vector<std::string>&)> on_drop_;
+    float press_x_ = 0;
+    float press_y_ = 0;
+    bool drag_armed_ = false;
     Poster mail_;
     bool inspect_ = false;
     bool inspect_key_ = false;
@@ -983,6 +995,7 @@ private:
 namespace detail {
 struct UiAccess {
     static void handle(Ui& ui, const cx::gui::Event& e) { ui.handle(e); }
+    static void dragOutHook(std::function<void(const std::vector<std::string>&)> hook);
     static void paint(Ui& ui) { ui.paint(); }
     static const DrawList& drawList(const Ui& ui) { return ui.drawList(); }
     static bool needsRedraw(const Ui& ui) { return ui.needsRedraw(); }

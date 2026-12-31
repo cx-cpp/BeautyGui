@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <sstream>
 #include <vector>
 
@@ -123,36 +126,18 @@ std::string number(float v) {
     return out.str();
 }
 
+void tell(const std::string& message) {
+    static std::mutex lock;
+    static std::set<std::string> told;
+    std::lock_guard<std::mutex> hold(lock);
+    if (told.insert(message).second) std::fprintf(stderr, "cx::gui: %s", message.c_str());
+}
+
 class Icon : public Node {
 public:
     explicit Icon(std::string source) : source_(std::move(source)) {
-        constexpr std::string_view prefix = "icons.";
-        if (source_.compare(0, prefix.size(), prefix) == 0) {
-            std::string name = source_.substr(prefix.size());
-            if (const char* svg = builtinIcon(name)) {
-                svg_ = svg;
-                names.push_back(name);
-            } else {
-                error_ = "Unknown icon: " + source_ + "\n";
-            }
-            return;
-        }
-        std::string lower = source_;
-        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".svg") == 0) {
-            std::ifstream in = openFile(findFile("", source_));
-            std::ostringstream text;
-            if (in) text << in.rdbuf();
-            svg_ = text.str();
-            if (svg_.empty() || !parse(svg_)) {
-                svg_.clear();
-                error_ = "Cannot read icon: " + source_ + "\n";
-            }
-            return;
-        }
-        std::string error;
-        picture_ = loadImage(source_, error);
-        if (!picture_) error_ = "Cannot read icon: " + source_ + "\n";
+        find();
+        if (!error_.empty()) tell(error_);
     }
 
     const char* type() const override { return "icon"; }
@@ -192,6 +177,38 @@ public:
     const std::string& error() const { return error_; }
 
 private:
+    void find() {
+        constexpr std::string_view prefix = "icons.";
+        if (source_.compare(0, prefix.size(), prefix) == 0) {
+            std::string name = source_.substr(prefix.size());
+            if (const char* svg = builtinIcon(name)) {
+                svg_ = svg;
+                names.push_back(name);
+            } else {
+                error_ = "Unknown icon: " + source_ + "\n";
+            }
+            return;
+        }
+        std::string lower = source_;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".svg") == 0) {
+            std::ifstream in = openFile(findFile("", source_));
+            std::ostringstream text;
+            if (in) text << in.rdbuf();
+            svg_ = text.str();
+            if (svg_.empty() || !parse(svg_)) {
+                svg_.clear();
+                error_ = "Cannot read icon: " + source_ + "\n";
+            }
+            return;
+        }
+        std::string error;
+        picture_ = loadImage(source_, error);
+        if (picture_) return;
+        bool bare = source_.find_first_of("./\\") == std::string::npos;
+        error_ = bare && builtinIcon(source_) ? "Unknown icon: " + source_ + " (built-in icons are named icons." + source_ + ")\n" : "Cannot read icon: " + source_ + "\n";
+    }
+
     std::string source_;
     std::string error_;
     std::string svg_;
