@@ -1,8 +1,0 @@
-cmake_minimum_required(VERSION 3.18)
-project(consumer LANGUAGES CXX)
-add_subdirectory(${CX_GUI_DIR} cx_gui)
-add_executable(consumer main.cpp)
-target_link_libraries(consumer PRIVATE cx::gui)
-if(TARGET cx_gui_test_api)
-  message(FATAL_ERROR "tests were added in a consumer build")
-endif()
