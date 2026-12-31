@@ -214,6 +214,24 @@ static void testKorean(const std::string& korean) {
     CHECK(lit(c.renderer, 10, 10, 120, 50) > 60);
 }
 
+static void testFallback(const std::string& latin, const std::string& lacking) {
+    if (lacking.empty()) {
+        std::printf("note: no font without U+2603 found, fallback check skipped\n");
+        return;
+    }
+    Font main;
+    Font backup;
+    CHECK(main.load(lacking));
+    CHECK(backup.load(latin));
+    CHECK(near(main.measure("\xE2\x98\x83", 32), backup.measure("\xE2\x98\x83", 32)));
+    CHECK(near(main.measure("A\xE2\x98\x83", 32), main.measure("A", 32) + backup.measure("\xE2\x98\x83", 32)));
+    Canvas c;
+    render(c, main, "\xE2\x98\x83", Color{255, 255, 255, 255});
+    int shown = lit(c.renderer, 10, 10, 60, 50);
+    render(c, backup, "\xE2\x98\x83", Color{255, 255, 255, 255});
+    CHECK(shown > 20 && shown == lit(c.renderer, 10, 10, 60, 50));
+}
+
 static Event mouse(EventType type, float x, float y) {
     Event e;
     e.type = type;
@@ -325,6 +343,7 @@ int main() {
     testFont(latin);
     testRenderer(latin, bold);
     testKorean(korean);
+    testFallback(latin, pick("CX_GUI_TEST_FONT_NO_SNOWMAN", {"/usr/share/fonts/opentype/inter/Inter-Regular.otf"}));
     testUi(latin);
     testLabelText();
     std::printf(failed ? "%d FAILED\n" : "all checks passed\n", failed);

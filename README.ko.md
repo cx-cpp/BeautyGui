@@ -33,7 +33,7 @@ Linux에서 SDL3를 빌드하려면 [X11 또는 Wayland 개발 패키지](https:
 [stoke](https://github.com/dvdsvds/stoke)를 사용하는 경우:
 
 ```bash
-stoke add cx-cpp/BeautyGui --target cx_gui
+stoke add cx-cpp/BeautyGui@main --target cx_gui
 stoke build
 ```
 

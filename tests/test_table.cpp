@@ -17,13 +17,25 @@ static int failed = 0;
 using namespace cx::gui;
 using namespace cx::gui::detail;
 
-static void mouse(Ui& ui, EventType type, float x, float y) {
+static void mouse(Ui& ui, EventType type, float x, float y, MouseButton button = MouseButton::Left, bool ctrl = false, bool shift = false) {
     Event e;
     e.type = type;
     e.x = x;
     e.y = y;
-    e.button = MouseButton::Left;
+    e.button = button;
+    e.ctrl = ctrl;
+    e.shift = shift;
     UiAccess::handle(ui, e);
+}
+
+static void clickWith(Ui& ui, float x, float y, bool ctrl, bool shift) {
+    mouse(ui, EventType::MouseDown, x, y, MouseButton::Left, ctrl, shift);
+    mouse(ui, EventType::MouseUp, x, y, MouseButton::Left, ctrl, shift);
+}
+
+static void rightClick(Ui& ui, float x, float y) {
+    mouse(ui, EventType::MouseDown, x, y, MouseButton::Right);
+    mouse(ui, EventType::MouseUp, x, y, MouseButton::Right);
 }
 
 static void click(Ui& ui, float x, float y) {
@@ -171,6 +183,103 @@ static void testStyle() {
     CHECK(red && blue);
 }
 
+static void testMulti() {
+    Fixture f;
+    auto beta = text(f.ui, "beta");
+    auto alpha = text(f.ui, "alpha");
+    auto gamma = text(f.ui, "gamma");
+    CHECK(f.ui.getIndices("table") == std::vector<int>{0});
+    CHECK(f.ui.getRow("table") == (std::vector<std::string>{"beta", "10"}));
+    clickWith(f.ui, gamma->x, gamma->y + 4, true, false);
+    CHECK(f.ui.getIndices("table") == (std::vector<int>{0, 2}) && f.row() == 2 && f.changes == 1);
+    CHECK(f.ui.getRow("table") == (std::vector<std::string>{"gamma", "100"}));
+    clickWith(f.ui, gamma->x, gamma->y + 4, true, false);
+    CHECK(f.ui.getIndices("table") == std::vector<int>{0} && f.row() == 0 && f.changes == 2);
+    clickWith(f.ui, gamma->x, gamma->y + 4, false, true);
+    CHECK(f.ui.getIndices("table") == std::vector<int>{2} && f.row() == 2);
+    click(f.ui, beta->x, beta->y + 4);
+    clickWith(f.ui, gamma->x, gamma->y + 4, false, true);
+    CHECK(f.ui.getIndices("table") == (std::vector<int>{0, 1, 2}) && f.row() == 2);
+    click(f.ui, alpha->x, alpha->y + 4);
+    CHECK(f.ui.getIndices("table") == std::vector<int>{1} && f.row() == 1);
+    key(f.ui, Key::A, false, true);
+    CHECK(f.ui.getIndices("table") == (std::vector<int>{0, 1, 2, 3}) && f.row() == 1);
+    key(f.ui, Key::Down);
+    CHECK(f.ui.getIndices("table") == std::vector<int>{2} && f.row() == 2);
+    f.ui.change("table", std::vector<int>{0, 3});
+    CHECK(f.ui.getIndices("table") == (std::vector<int>{0, 3}) && f.row() == 3);
+    f.ui.change("table", std::vector<int>{});
+    CHECK(f.ui.getIndices("table").empty() && f.row() == -1 && f.ui.getRow("table").empty());
+    f.ui.change("table", 1);
+    CHECK(f.ui.getIndices("table") == std::vector<int>{1});
+    f.ui.change("table", std::vector<int>{0, 1, 2, 3});
+    f.rows.pop_back();
+    f.ui.change("table", f.rows);
+    CHECK(f.ui.getIndices("table") == (std::vector<int>{0, 1, 2}));
+    bool blue = false;
+    CHECK(f.ui.setStyle(std::string(kSheet) + " tablerow:checked { background: #0000ff; }"));
+    clickWith(f.ui, beta->x, beta->y + 4, false, false);
+    clickWith(f.ui, gamma->x, gamma->y + 4, true, false);
+    UiAccess::paint(f.ui);
+    int count = 0;
+    for (const RectCommand& r : UiAccess::drawList(f.ui).rects())
+        if (r.color == (Color{0, 0, 255, 255})) ++count;
+    blue = count == 2;
+    CHECK(blue);
+}
+
+static void testRight() {
+    Window window{"table", 400, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    ui.add(column({}, table({"table", nullptr}, {"Name", "Size"}, {{"beta", "10"}, {"alpha", "9"}, {"gamma", "100"}}, -1)));
+    ui.add(contextMenu({}, "table", item({"copy", nullptr}, "Copy", nullptr)));
+    CHECK(ui.setStyle(kSheet));
+    UiAccess::paint(ui);
+    auto alpha = text(ui, "alpha");
+    auto gamma = text(ui, "gamma");
+    rightClick(ui, alpha->x, alpha->y + 4);
+    CHECK(ui.getIndices("table") == std::vector<int>{1} && ui.getIndex("table") == 1 && text(ui, "Copy"));
+    key(ui, Key::Escape);
+    clickWith(ui, gamma->x, gamma->y + 4, true, false);
+    rightClick(ui, alpha->x, alpha->y + 4);
+    CHECK(ui.getIndices("table") == (std::vector<int>{1, 2}) && text(ui, "Copy"));
+    key(ui, Key::Escape);
+    auto beta = text(ui, "beta");
+    rightClick(ui, beta->x, beta->y + 4);
+    CHECK(ui.getIndices("table") == std::vector<int>{0} && ui.getRow("table") == (std::vector<std::string>{"beta", "10"}));
+}
+
+static void testCells() {
+    Window window{"table", 400, 300};
+    Renderer renderer{window};
+    Ui ui{window, renderer};
+    ui.setFont(font, 16);
+    ui.add(column({}, table({"table", nullptr}, {"Name", "Size"}, {
+        {{"src", "icons.folder"}, ""},
+        {{"main.cpp", "icons.file"}, "2 KB"}
+    }, 0)));
+    CHECK(ui.setStyle(kSheet));
+    auto src = text(ui, "src");
+    auto size = text(ui, "2 KB");
+    CHECK(src && size && src->x > 20);
+    auto images = [&] {
+        int n = 0;
+        for (const RectCommand& r : UiAccess::drawList(ui).rects())
+            if (r.image) ++n;
+        return n;
+    };
+    CHECK(images() == 2);
+    CHECK(ui.getRow("table") == (std::vector<std::string>{"src", ""}));
+    ui.change("table", std::vector<std::vector<Cell>>{{"a", "b"}, {Cell{"c", "icons.file"}, "d"}});
+    CHECK(text(ui, "a") && text(ui, "c") && images() == 1);
+    std::vector<std::vector<std::string>> plain = {{"x", "1"}};
+    ui.change("table", plain);
+    CHECK(text(ui, "x") && images() == 0);
+    CHECK(ui.getError().empty());
+}
+
 int main() {
     if (!font.load("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) {
         std::printf("no font, skipped\n");
@@ -180,6 +289,9 @@ int main() {
     testSort();
     testResize();
     testStyle();
+    testMulti();
+    testRight();
+    testCells();
     if (failed) {
         std::printf("%d FAILED\n", failed);
         return 1;

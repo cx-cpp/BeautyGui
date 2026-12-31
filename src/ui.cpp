@@ -28,6 +28,7 @@ using namespace detail;
 namespace {
 
 bool loose_plus = false;
+bool press_ctrl = false;
 bool show_mnemonics = false;
 
 Key parseMnemonic(std::string& label, int& at) {
@@ -4153,10 +4154,19 @@ public:
 
     Edges defaultPadding() const override { return Edges{kTextPadY, 0, kTextPadY, 0}; }
 
+    void syncParts() override { refreshIcons(); }
+
     void measure(const TextStyle& style) override {
+        refreshIcons();
+        float tallest = 0;
+        for (const NodePtr& icon : icons_)
+            if (icon) {
+                icon->prepare(style);
+                tallest = std::max(tallest, icon->natural_height);
+            }
         Edges pad = padding();
         rect.width = 0;
-        rect.height = (hasFont(style) ? textHeight(style) : kWidgetHeight - 2 * kTextPadY) + pad.top + pad.bottom;
+        rect.height = std::max(hasFont(style) ? textHeight(style) : kWidgetHeight - 2 * kTextPadY, tallest) + pad.top + pad.bottom;
     }
 
     void paint(DrawList& list, const TextStyle& style) const override;
@@ -4165,17 +4175,23 @@ public:
 
     void press(float x, float y, int clicks, bool shift) override;
 
+    void pressRight();
+
     Node* focusTarget() override;
 
     int index;
 
 private:
+    void refreshIcons();
+
     Table& owner_;
+    std::vector<NodePtr> icons_;
+    std::vector<std::string> sources_;
 };
 
 class Table : public Node {
 public:
-    using Rows = std::vector<std::vector<std::string>>;
+    using Rows = std::vector<std::vector<Cell>>;
 
     Table(int& value, std::vector<std::string> columns, Rows* rows, Rows own, int visible, std::function<void()> on_change, std::function<void()> on_open)
         : value_(value), own_(std::move(own)), rows_(rows ? rows : &own_), visible_(std::max(1, visible)), on_change_(std::move(on_change)), on_open_(std::move(on_open)), shown_(value) {
@@ -4211,11 +4227,78 @@ public:
         return -1;
     }
 
-    const std::string& cell(int data, int column) const {
-        static const std::string none;
+    const Cell& cellAt(int data, int column) const {
+        static const Cell none;
         if (data < 0 || data >= count()) return none;
         const auto& row = (*rows_)[static_cast<std::size_t>(data)];
         return column >= 0 && column < static_cast<int>(row.size()) ? row[static_cast<std::size_t>(column)] : none;
+    }
+
+    const std::string& cell(int data, int column) const { return cellAt(data, column).text; }
+
+    bool picked(int data) const {
+        syncPick();
+        return std::binary_search(selected_.begin(), selected_.end(), data);
+    }
+
+    std::vector<int> picks() const {
+        syncPick();
+        return selected_;
+    }
+
+    void pickRows(std::vector<int> rows) {
+        syncPick();
+        int current = rows.empty() ? -1 : rows.back();
+        std::vector<int> valid;
+        for (int r : rows)
+            if (r >= 0 && r < count()) valid.push_back(r);
+        if (current < 0 || current >= count()) current = valid.empty() ? -1 : valid.back();
+        anchor_ = current;
+        apply(std::move(valid), current, false);
+    }
+
+    void clickRow(int data, bool ctrl, bool shift) {
+        if (data < 0 || data >= count()) return;
+        if (!ctrl && !shift) {
+            choose(data);
+            return;
+        }
+        syncPick();
+        std::vector<int> pick = ctrl ? selected_ : std::vector<int>{};
+        int current = data;
+        if (shift) {
+            int from = anchor_ >= 0 && anchor_ < count() ? anchor_ : value_ >= 0 && value_ < count() ? value_ : data;
+            int a = positionOf(from);
+            int b = positionOf(data);
+            if (a > b) std::swap(a, b);
+            for (int p = a; p <= b; ++p) pick.push_back(dataAt(p));
+            if (anchor_ < 0 || anchor_ >= count()) anchor_ = from;
+        } else {
+            anchor_ = data;
+            auto at = std::lower_bound(pick.begin(), pick.end(), data);
+            if (at != pick.end() && *at == data) {
+                pick.erase(at);
+                current = std::binary_search(pick.begin(), pick.end(), value_) ? value_ : pick.empty() ? -1 : pick.back();
+            } else {
+                pick.insert(at, data);
+            }
+        }
+        reveal_ = true;
+        apply(std::move(pick), current, true);
+    }
+
+    void pickAll() {
+        syncPick();
+        std::vector<int> pick;
+        for (int i = 0; i < count(); ++i) pick.push_back(i);
+        int current = value_ >= 0 && value_ < count() ? value_ : dataAt(0);
+        if (anchor_ < 0 || anchor_ >= count()) anchor_ = current;
+        apply(std::move(pick), current, true);
+    }
+
+    void rightRow(int data) {
+        if (data < 0 || data >= count() || picked(data)) return;
+        choose(data);
     }
 
     float columnX(int c) const { return x_[static_cast<std::size_t>(c)]; }
@@ -4227,10 +4310,10 @@ public:
     void choose(int data) {
         if (data < 0 || data >= count()) return;
         reveal_ = true;
-        if (data == value_) return;
-        value_ = data;
-        revealed_ = data;
-        if (on_change_) on_change_();
+        syncPick();
+        anchor_ = data;
+        if (data == value_ && selected_.size() == 1 && selected_[0] == data) return;
+        apply({data}, data, true);
     }
 
     void openRow(int data) {
@@ -4267,7 +4350,11 @@ public:
             float widest = column(c).natural_width;
             if (hasFont(style)) {
                 Edges cp = column(c).padding();
-                for (int r = 0; r < sample; ++r) widest = std::max(widest, textWidth(style, cell(r, c)) + cp.left + cp.right);
+                float icon_space = static_cast<float>(style.size) + 6;
+                for (int r = 0; r < sample; ++r) {
+                    const Cell& one = cellAt(r, c);
+                    widest = std::max(widest, textWidth(style, one.text) + (one.icon.empty() ? 0 : icon_space) + cp.left + cp.right);
+                }
             }
             natural_[static_cast<std::size_t>(c)] = std::max(kMinColumn, std::ceil(widest));
         }
@@ -4385,6 +4472,11 @@ public:
     }
 
     bool key(const Event& e, Window&) override {
+        if (!disabled && e.ctrl && !e.alt && !e.shift && e.key == Key::A && count() > 0) {
+            resort();
+            pickAll();
+            return true;
+        }
         if (disabled || e.ctrl || e.alt) return false;
         resort();
         int last = count() - 1;
@@ -4420,10 +4512,11 @@ public:
         return true;
     }
 
-    bool changed() const override { return value_ != shown_ || offset_ != shown_offset_ || (rows_ != &own_ && *rows_ != shown_rows_) || Node::changed(); }
+    bool changed() const override { return value_ != shown_ || picks() != shown_picks_ || offset_ != shown_offset_ || (rows_ != &own_ && *rows_ != shown_rows_) || Node::changed(); }
 
     void synced() override {
         shown_ = value_;
+        shown_picks_ = picks();
         shown_offset_ = offset_;
         if (rows_ != &own_ && *rows_ != shown_rows_) shown_rows_ = *rows_;
         Node::synced();
@@ -4432,6 +4525,29 @@ public:
 private:
     static constexpr float kMinColumn = 40;
     static constexpr int kSampleRows = 200;
+
+    void syncPick() const {
+        int n = count();
+        if (value_ != known_) {
+            known_ = value_;
+            selected_.clear();
+            if (value_ >= 0 && value_ < n) selected_.push_back(value_);
+            anchor_ = value_;
+            return;
+        }
+        while (!selected_.empty() && selected_.back() >= n) selected_.pop_back();
+    }
+
+    void apply(std::vector<int> pick, int current, bool notify) {
+        std::sort(pick.begin(), pick.end());
+        pick.erase(std::unique(pick.begin(), pick.end()), pick.end());
+        bool same = pick == selected_ && current == value_;
+        selected_ = std::move(pick);
+        value_ = current;
+        known_ = current;
+        revealed_ = current;
+        if (!same && notify && on_change_) on_change_();
+    }
 
     float want(int c) const {
         float fixed = widths_[static_cast<std::size_t>(c)];
@@ -4537,6 +4653,10 @@ private:
     }
     Rows shown_rows_;
     Rows sorted_from_;
+    mutable std::vector<int> selected_;
+    mutable int known_ = -2;
+    mutable int anchor_ = -1;
+    std::vector<int> shown_picks_;
     std::vector<int> order_;
     std::vector<NodePtr> spare_;
     TableHead* head_ = nullptr;
@@ -4586,30 +4706,61 @@ void TableColumn::pickArrow() {
     if (!arrow_.look.mark_shape) arrow_.look.mark_shape = owner_.descending() ? MarkShape::ChevronDown : MarkShape::ChevronUp;
 }
 
-bool TableRow::checked() const { return owner_.value() == owner_.dataAt(index); }
+bool TableRow::checked() const { return owner_.picked(owner_.dataAt(index)); }
+
+void TableRow::refreshIcons() {
+    int data = owner_.dataAt(index);
+    std::size_t columns = static_cast<std::size_t>(std::max(0, owner_.columns()));
+    icons_.resize(columns);
+    sources_.resize(columns);
+    bool moved = false;
+    for (std::size_t c = 0; c < columns; ++c) {
+        const std::string& source = owner_.cellAt(data, static_cast<int>(c)).icon;
+        if (source == sources_[c]) continue;
+        sources_[c] = source;
+        icons_[c] = source.empty() ? nullptr : icon(source);
+        moved = true;
+    }
+    if (!moved) return;
+    parts.clear();
+    for (const NodePtr& icon : icons_)
+        if (icon) parts.push_back(icon.get());
+}
 
 void TableRow::paint(DrawList& list, const TextStyle& style) const {
-    if (!hasFont(style)) return;
     int data = owner_.dataAt(index);
     Color ink = textColor(style, disabled);
-    float y = textTop(*this, style);
+    float y = hasFont(style) ? textTop(*this, style) : 0;
+    Edges pad = padding();
     for (int c = 0; c < owner_.columns(); ++c) {
         const std::string& text = owner_.cell(data, c);
-        if (text.empty()) continue;
+        Node* icon = static_cast<std::size_t>(c) < icons_.size() ? icons_[static_cast<std::size_t>(c)].get() : nullptr;
+        if (text.empty() && !icon) continue;
         Edges cp = owner_.column(c).padding();
         float x = owner_.columnX(c);
         float w = owner_.columnWidth(c);
         list.pushClip(x, rect.y, std::max(0.f, w - cp.right / 2), rect.height);
-        drawText(list, style, x + cp.left, y, text, ink);
+        float left = x + cp.left;
+        if (icon) {
+            icon->rect.width = icon->natural_width;
+            icon->rect.height = icon->natural_height;
+            icon->rect.x = std::round(left);
+            icon->rect.y = std::round(rect.y + pad.top + (rect.height - pad.top - pad.bottom - icon->rect.height) / 2);
+            icon->draw(list, style);
+            left += icon->rect.width + iconGap(*this);
+        }
+        if (hasFont(style) && !text.empty()) drawText(list, style, left, y, text, ink);
         list.popClip();
     }
 }
 
-void TableRow::press(float, float, int clicks, bool) {
+void TableRow::press(float, float, int clicks, bool shift) {
     int data = owner_.dataAt(index);
-    owner_.choose(data);
-    if (clicks >= 2) owner_.openRow(data);
+    owner_.clickRow(data, press_ctrl, shift);
+    if (clicks >= 2 && !press_ctrl && !shift) owner_.openRow(data);
 }
+
+void TableRow::pressRight() { owner_.rightRow(owner_.dataAt(index)); }
 
 Node* TableRow::focusTarget() { return &owner_; }
 
@@ -6003,7 +6154,7 @@ namespace {
 
 struct TableData {
     int index = 0;
-    std::vector<std::vector<std::string>> rows;
+    std::vector<std::vector<Cell>> rows;
 };
 
 struct TreeData {
@@ -6013,7 +6164,14 @@ struct TreeData {
 
 }  // namespace
 
-NodePtr table(Attrs attrs, std::vector<std::string> headers, std::vector<std::vector<std::string>> rows, int index) {
+std::vector<std::vector<Cell>> detail::toCells(const std::vector<std::vector<std::string>>& rows) {
+    std::vector<std::vector<Cell>> cells;
+    cells.reserve(rows.size());
+    for (const auto& row : rows) cells.emplace_back(row.begin(), row.end());
+    return cells;
+}
+
+NodePtr table(Attrs attrs, std::vector<std::string> headers, std::vector<std::vector<Cell>> rows, int index) {
     auto value = std::make_shared<TableData>(TableData{index, std::move(rows)});
     auto node = std::make_unique<Table>(value->index, std::move(headers), &value->rows, Table::Rows(), 8, nullptr, nullptr);
     node->own = value;
@@ -7095,7 +7253,9 @@ void Ui::handle(const Event& e) {
                     if (owns(*root_, node) || (title_ && owns(*title_, node)) || (status_ && owns(*status_, node))) {
                         Node* target = node->focusTarget();
                         if (!dynamic_cast<Scroll*>(node) && !listOpen()) setFocus(target ? target : tabStop(*node, title_ && owns(*title_, node)) ? node : nullptr);
+                        press_ctrl = e.ctrl;
                         node->press(e.x, e.y, e.clicks, e.shift);
+                        press_ctrl = false;
                     }
                     node->pressed = true;
                     pressed_ = node;
@@ -7159,6 +7319,11 @@ void Ui::handle(const Event& e) {
                 if (pick(e.x, e.y) == node) activate(node, openMenus() && openMenus()->hitOverlay(e.x, e.y) == node);
                 dirty_ = true;
             } else if (e.button == MouseButton::Right && !pressed_ && !popupOpen()) {
+                if (auto* row = dynamic_cast<TableRow*>(pick(e.x, e.y))) {
+                    row->pressRight();
+                    setFocus(row->focusTarget());
+                    dirty_ = true;
+                }
                 openContext(contextAt(e.x, e.y), e.x, e.y);
             } else if (e.button == MouseButton::Middle && !pressed_ && !popupOpen()) {
                 if (TabButton* button = tabButtonOf(pick(e.x, e.y))) button->requestClose();
@@ -8335,7 +8500,19 @@ void Ui::change(const std::string& id, std::vector<std::string> items) {
     dirty_ = true;
 }
 
-void Ui::change(const std::string& id, std::vector<std::vector<std::string>> rows) {
+void Ui::change(const std::string& id, std::vector<int> indices) {
+    Node* node = lookup(id);
+    if (!node) return;
+    auto* table = dynamic_cast<Table*>(node);
+    if (!table) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no rows to select");
+        return;
+    }
+    table->pickRows(std::move(indices));
+    dirty_ = true;
+}
+
+void Ui::change(const std::string& id, std::vector<std::vector<Cell>> rows) {
     Node* node = lookup(id);
     if (!node) return;
     if (!node->values.rows) {
@@ -8422,6 +8599,29 @@ int Ui::getIndex(const std::string& id) {
     if (node->values.index) return *node->values.index;
     problem("'" + id + "' (" + std::string(node->type()) + ") has no index");
     return -1;
+}
+
+std::vector<int> Ui::getIndices(const std::string& id) {
+    Node* node = lookup(id);
+    if (!node) return {};
+    if (auto* table = dynamic_cast<Table*>(node)) return table->picks();
+    problem("'" + id + "' (" + std::string(node->type()) + ") has no selected rows");
+    return {};
+}
+
+std::vector<std::string> Ui::getRow(const std::string& id) {
+    Node* node = lookup(id);
+    if (!node) return {};
+    auto* table = dynamic_cast<Table*>(node);
+    if (!table) {
+        problem("'" + id + "' (" + std::string(node->type()) + ") has no rows");
+        return {};
+    }
+    int at = table->value();
+    if (!table->picked(at) || !node->values.rows) return {};
+    std::vector<std::string> row;
+    for (const Cell& cell : (*node->values.rows)[static_cast<std::size_t>(at)]) row.push_back(cell.text);
+    return row;
 }
 
 double Ui::getNumber(const std::string& id) {

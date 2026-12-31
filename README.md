@@ -32,7 +32,7 @@ On Linux, building SDL3 requires the [X11 or Wayland development packages](https
 With [stoke](https://github.com/dvdsvds/stoke):
 
 ```bash
-stoke add cx-cpp/BeautyGui --target cx_gui
+stoke add cx-cpp/BeautyGui@main --target cx_gui
 stoke build
 ```
 

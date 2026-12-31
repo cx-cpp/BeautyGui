@@ -38,11 +38,13 @@ private:
         std::vector<std::uint8_t> alpha;
     };
 
+    struct Impl;
+
     bool glyph(std::uint32_t codepoint, int size, Glyph& out) const;
+    const Impl* faceFor(std::uint32_t codepoint) const;
     float ascent(int size) const;
     unsigned id() const;
 
-    struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 
