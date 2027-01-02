@@ -8398,7 +8398,9 @@ void Ui::setFocus(const std::string& id) {
     if (!node) return;
     layout();
     std::vector<Node*> nodes;
-    collectFocusable(*node, nodes, true);
+    bool bar = title_ && owns(*title_, node);
+    collectFocusable(*node, nodes, bar);
+    if (nodes.empty() && bar) collectFocusable(*node, nodes, false);
     if (nodes.empty()) {
         problem("'" + id + "' (" + std::string(node->type()) + ") has nothing that takes focus");
         return;

@@ -256,11 +256,48 @@ static void testShapes() {
     CHECK(edge && edge->shape.border[0] == 1 && edge->color == (Color{91, 140, 255, 255}));
 }
 
+static void testSetFocus() {
+    Window window("setfocus", 400, 300);
+    Renderer renderer(window);
+    Ui ui(window, renderer);
+    int clicks = 0;
+    ui.add(titleBar({"bar", nullptr}, button({"mine", "a", nullptr}, "mine", nullptr), input({nullptr, "i"}, "Search", "")));
+    ui.add(column({}, button({"go", "b", nullptr}, "go", nullptr), checkbox({"keep", "k"}, "keep", false), toggle({"wifi", "s"}, "wifi", false), radio({"size", "c"}, {"S", "M"}, 0)));
+    ui.onClick("go", [&clicks](Ui&) { ++clicks; });
+    CHECK(ui.setStyle(kMarks + " radio:focus::box{outline:2px solid #030000}"));
+    UiAccess::paint(ui);
+    ui.setFocus("go");
+    CHECK(ui.getError().empty());
+    CHECK(focused(ui) == 6);
+    key(ui, Key::Space);
+    CHECK(clicks == 1);
+    ui.setFocus("keep");
+    CHECK(focused(ui) == 2);
+    key(ui, Key::Space);
+    CHECK(ui.getChecked("keep"));
+    ui.setFocus("wifi");
+    CHECK(focused(ui) == 4);
+    key(ui, Key::Space);
+    CHECK(ui.getChecked("wifi"));
+    ui.setFocus("size");
+    CHECK(focused(ui) == 3);
+    key(ui, Key::Tab);
+    key(ui, Key::Space);
+    CHECK(ui.getIndex("size") == 1);
+    CHECK(ui.getError().empty());
+    ui.setFocus("bar");
+    CHECK(focused(ui) == 1);
+    ui.setFocus("mine");
+    CHECK(focused(ui) == 5);
+    CHECK(ui.getError().empty());
+}
+
 int main() {
     testOrder();
     testKeys();
     testClick();
     testTitleBar();
+    testSetFocus();
     testOutline();
     testShapes();
     if (failed) {
