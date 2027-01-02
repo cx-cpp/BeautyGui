@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "cx/gui/app.hpp"
+#include "cx/gui/document.hpp"
 #include "cx/gui/draw.hpp"
 #include "cx/gui/event.hpp"
 #include "cx/gui/font.hpp"
@@ -376,6 +377,7 @@ NodePtr button(ButtonAttrs attrs, detail::Name label, detail::Name icon);
 
 NodePtr input(Attrs attrs, detail::Name hint, std::string text);
 NodePtr textarea(Attrs attrs, detail::Name hint, std::string text);
+NodePtr editor(Attrs attrs, Document& doc);
 NodePtr checkbox(Attrs attrs, detail::Name text, bool checked);
 NodePtr toggle(Attrs attrs, detail::Name text, bool checked);
 NodePtr radio(Attrs attrs, std::vector<std::string> items, int index);

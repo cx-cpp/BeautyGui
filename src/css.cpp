@@ -190,7 +190,7 @@ bool pick(const std::string& s, std::initializer_list<std::pair<const char*, T>>
 const std::initializer_list<std::pair<const char*, Align>> kItems = {
     {"start", Align::Start}, {"flex-start", Align::Start}, {"center", Align::Center}, {"end", Align::End}, {"flex-end", Align::End}, {"stretch", Align::Stretch}};
 
-const char* const kTypes[] = {"window", "column", "row", "button", "checkbox", "label", "input", "scroll", "menubar", "menu", "item", "image", "titlebar", "titlebutton", "slider", "progress", "dropdown", "option", "textarea", "radio", "radioitem", "scrollbar", "separator", "tabs", "tabbar", "tabbutton", "tabpage", "pages", "list", "listitem", "dialog", "floating", "tooltip", "contextmenu", "spin", "toggle", "collapse", "splitter", "hsplit", "vsplit", "statusbar", "toasts", "toast", "table", "tablehead", "tablecolumn", "tablerow", "tree", "treeitem", "icon", "spacer", "grid", "sidebar", "radiogroup"};
+const char* const kTypes[] = {"window", "column", "row", "button", "checkbox", "label", "input", "scroll", "menubar", "menu", "item", "image", "titlebar", "titlebutton", "slider", "progress", "dropdown", "option", "textarea", "editor", "radio", "radioitem", "scrollbar", "separator", "tabs", "tabbar", "tabbutton", "tabpage", "pages", "list", "listitem", "dialog", "floating", "tooltip", "contextmenu", "spin", "toggle", "collapse", "splitter", "hsplit", "vsplit", "statusbar", "toasts", "toast", "table", "tablehead", "tablecolumn", "tablerow", "tree", "treeitem", "icon", "spacer", "grid", "sidebar", "radiogroup"};
 const char* const kStates[] = {"hover", "active", "focus", "disabled", "checked", "first-child", "last-child", "root", "placeholder", "expanded", "collapsed"};
 const char* const kSides[] = {"top", "right", "bottom", "left"};
 const char* const kParts[] = {"box", "dot", "mark", "label", "track", "fill", "thumb", "arrow", "caret", "selection", "shortcut", "popup", "minimize", "maximize", "close", "backdrop", "title", "body", "up", "down", "header", "handle", "indent", "dirty"};
@@ -199,7 +199,7 @@ const char* const kPartStates[] = {"hover", "active", "focus", "disabled", "chec
 bool hasPart(const std::string& type, const std::string& part) {
     static const std::pair<const char*, const char*> owners[] = {
         {"radio", " box dot label "},     {"checkbox", " box mark label "}, {"toggle", " track thumb label "}, {"collapse", " header arrow body "}, {"splitter", " handle "}, {"tablecolumn", " arrow handle "}, {"treeitem", " indent arrow "}, {"hsplit", " handle "}, {"vsplit", " handle "},   {"slider", " track fill thumb "},       {"progress", " track fill "},
-        {"dropdown", " arrow popup "},       {"scrollbar", " thumb "},           {"input", " caret selection "}, {"spin", " caret selection up down "},         {"textarea", " caret selection "},
+        {"dropdown", " arrow popup "},       {"scrollbar", " thumb "},           {"input", " caret selection "}, {"spin", " caret selection up down "},         {"textarea", " caret selection "}, {"editor", " caret selection "},
         {"item", " shortcut arrow mark "}, {"menu", " popup arrow shortcut "}, {"titlebar", " minimize maximize close "}, {"option", " mark "}, {"dialog", " backdrop title close body "}, {"floating", " backdrop body "}, {"tabbutton", " close dirty "}};
     for (const auto& [owner, list] : owners)
         if (type == owner) return std::string(list).find(" " + part + " ") != std::string::npos;
@@ -308,14 +308,14 @@ const char* const kBaseSheet =
     "sidebar > button { background: transparent; border-width: 0; text-align: left; }"
     "sidebar > button:hover { background: #eceef2; }"
     "sidebar > button:checked { background: #e3e9fd; color: accentcolor; }"
-    "input, textarea, spin { background: #ffffff; border: 1px solid #c9ced6; border-radius: 6px; }"
-    "input:hover, textarea:hover, spin:hover { border-color: #9aa1ac; }"
-    "input:focus, textarea:focus, spin:focus { border-color: accentcolor; }"
-    "input:disabled, textarea:disabled, spin:disabled { background: #f3f4f6; border-color: #e3e6eb; }"
+    "input, textarea, editor, spin { background: #ffffff; border: 1px solid #c9ced6; border-radius: 6px; }"
+    "input:hover, textarea:hover, editor:hover, spin:hover { border-color: #9aa1ac; }"
+    "input:focus, textarea:focus, editor:focus, spin:focus { border-color: accentcolor; }"
+    "input:disabled, textarea:disabled, editor:disabled, spin:disabled { background: #f3f4f6; border-color: #e3e6eb; }"
     "input:placeholder, textarea:placeholder { color: #9ca3af; }"
-    "input::caret, textarea::caret, spin::caret { width: 1.5px; }"
-    "input::selection, textarea::selection, spin::selection { background: #e5e7eb; }"
-    "input:focus::selection, textarea:focus::selection, spin:focus::selection { background: #cfdcfd; }"
+    "input::caret, textarea::caret, editor::caret, spin::caret { width: 1.5px; }"
+    "input::selection, textarea::selection, editor::selection, spin::selection { background: #e5e7eb; }"
+    "input:focus::selection, textarea:focus::selection, editor:focus::selection, spin:focus::selection { background: #cfdcfd; }"
     "spin::up, spin::down { width: 22px; border-left: 1px solid #e3e6eb; color: #6b7280; stroke-width: 1.5px; }"
     "spin::up { padding: 5px 7px 2px 7px; mark-shape: chevron-up; border-top-right-radius: 5px; }"
     "spin::down { padding: 2px 7px 5px 7px; mark-shape: chevron-down; border-bottom-right-radius: 5px; }"
@@ -384,7 +384,7 @@ const char* const kBaseSheet =
     "scrollbar:hover::thumb { background: #9aa1ac; }"
     "scrollbar:active::thumb { background: #6b7280; }"
     "window > scrollbar { margin-left: 0; margin-right: 2px; }"
-    "dropdown > scrollbar, textarea > scrollbar { margin-left: 0; }"
+    "dropdown > scrollbar, textarea > scrollbar, editor > scrollbar { margin-left: 0; }"
     "icon.info { color: #3b6cf6; }"
     "icon.warning { color: #d97706; }"
     "icon.error { color: #e5484d; }"

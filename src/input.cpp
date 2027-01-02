@@ -14,6 +14,55 @@
 
 namespace cx::gui {
 
+namespace detail {
+
+enum class TextEdit { None, Type, Erase, Other };
+
+struct TextState {
+    std::string value;
+    std::size_t cursor = 0;
+    std::size_t anchor = 0;
+    std::uint64_t at = 0;
+};
+
+struct TextHistory {
+    std::vector<TextState> undo;
+    std::vector<TextState> redo;
+    TextEdit last = TextEdit::None;
+    const void* owner = nullptr;
+    std::uint64_t at = 0;
+    std::uint64_t next_at = 0;
+    std::uint64_t saved_at = 0;
+    std::string saved;
+    bool forced_modified = false;
+};
+
+struct DocState {
+    std::string text;
+    TextHistory history;
+    int version = 0;
+    std::function<void()> on_change;
+    std::vector<std::size_t> starts{0};
+    int starts_version = 0;
+
+    static std::shared_ptr<DocState> of(Document& doc) { return doc.state_; }
+
+    void changed() {
+        ++version;
+        if (on_change) on_change();
+    }
+
+    const std::vector<std::size_t>& lineStarts() {
+        if (starts_version == version) return starts;
+        starts.assign(1, 0);
+        for (std::size_t i = text.find('\n'); i != std::string::npos; i = text.find('\n', i + 1)) starts.push_back(i + 1);
+        starts_version = version;
+        return starts;
+    }
+};
+
+}  // namespace detail
+
 using namespace detail;
 
 namespace {
@@ -110,10 +159,11 @@ bool isHangul(const std::string& text) {
 
 class TextBox : public Node {
 public:
-    TextBox(std::string hint, std::string& value, std::function<void()> on_change)
-        : hint_(std::move(hint)), value_(value), known_(value), on_change_(std::move(on_change)) {
+    TextBox(std::string hint, std::string& value, std::function<void()> on_change, DocState* doc = nullptr)
+        : hint_(std::move(hint)), value_(value), known_(value), on_change_(std::move(on_change)), doc_(doc) {
         parts = {&caret_, &select_};
-        saved_ = value;
+        if (doc_) hist_ = &doc_->history;
+        if (!doc_) hist_->saved = value;
         view_.cursor = view_.anchor = value.size();
         shown_ = view_;
         shown_value_ = value;
@@ -181,7 +231,7 @@ public:
     void press(float x, float y, int clicks, bool shift) override {
         refresh();
         std::size_t pos = indexAt(x, y);
-        last_edit_ = Edit::None;
+        hist_->last = Edit::None;
         drag_from_ = drag_to_ = pos;
         by_word_ = clicks == 2;
         if (clicks >= 3) {
@@ -215,7 +265,7 @@ public:
 
     void selectAll() override {
         refresh();
-        last_edit_ = Edit::None;
+        hist_->last = Edit::None;
         select(0, value_.size());
     }
 
@@ -235,7 +285,7 @@ public:
     }
 
 protected:
-    enum class Edit { None, Type, Erase, Other };
+    using Edit = TextEdit;
 
     struct View {
         std::size_t cursor = 0;
@@ -244,12 +294,7 @@ protected:
         bool operator==(const View&) const = default;
     };
 
-    struct State {
-        std::string value;
-        std::size_t cursor = 0;
-        std::size_t anchor = 0;
-        std::uint64_t at = 0;
-    };
+    using State = TextState;
 
     virtual std::size_t indexAt(float x, float y) = 0;
     virtual std::size_t charAt(float x, float y) = 0;
@@ -361,10 +406,10 @@ protected:
             }
         }
         if (count == 0) return 0;
-        last_edit_ = Edit::None;
+        hist_->last = Edit::None;
         save(Edit::Other);
         value_ = known_ = out;
-        at_ = ++next_at_;
+        hist_->at = ++hist_->next_at;
         ++edits_;
         edited_ = true;
         std::size_t at = snap(value_, std::min(view_.cursor, value_.size()));
@@ -406,29 +451,29 @@ protected:
                     }
         }
         if (found == std::string::npos) return false;
-        last_edit_ = Edit::None;
+        hist_->last = Edit::None;
         select(found, found + n);
         return true;
     }
 
     unsigned editState() const override {
         if (value_ != known_) return 0;
-        bool modified = forced_modified_ || value_.size() != saved_.size() || value_ != saved_;
-        return (low() != high() ? 1u : 0u) | (undo_.empty() ? 0u : 2u) | (redo_.empty() ? 0u : 4u) | (modified ? 8u : 0u);
+        bool modified = hist_->forced_modified || value_.size() != hist_->saved.size() || value_ != hist_->saved;
+        return (low() != high() ? 1u : 0u) | (hist_->undo.empty() ? 0u : 2u) | (hist_->redo.empty() ? 0u : 4u) | (modified ? 8u : 0u);
     }
 
     void markSaved() override {
         refresh();
-        saved_at_ = at_;
-        saved_ = value_;
+        hist_->saved_at = hist_->at;
+        hist_->saved = value_;
     }
 
-    bool unsaved() const override { return at_ != saved_at_ && (value_.size() != saved_.size() || value_ != saved_); }
+    bool unsaved() const override { return hist_->at != hist_->saved_at && (value_.size() != hist_->saved.size() || value_ != hist_->saved); }
 
     void setModified(bool modified) override {
         refresh();
-        forced_modified_ = modified;
-        if (!modified) saved_ = value_;
+        hist_->forced_modified = modified;
+        if (!modified) hist_->saved = value_;
     }
 
     bool command(Key key, bool shift) {
@@ -446,8 +491,8 @@ protected:
                 if (!text.empty()) replace(text, Edit::Other);
                 return true;
             }
-            case Key::Z: shift ? restore(redo_, undo_) : restore(undo_, redo_); return true;
-            case Key::Y: restore(redo_, undo_); return true;
+            case Key::Z: shift ? restore(hist_->redo, hist_->undo) : restore(hist_->undo, hist_->redo); return true;
+            case Key::Y: restore(hist_->redo, hist_->undo); return true;
             case Key::Left: move(wordLeft(value_, view_.cursor), shift); return true;
             case Key::Right: move(wordRight(value_, view_.cursor), shift); return true;
             case Key::Home: move(0, shift); return true;
@@ -460,22 +505,48 @@ protected:
 
     void refresh() {
         if (value_ == known_) return;
+        if (doc_) {
+            follow();
+            return;
+        }
         bool at_end = view_.cursor == known_.size();
         known_ = value_;
-        saved_ = value_;
-        forced_modified_ = false;
-        at_ = saved_at_ = ++next_at_;
+        hist_->saved = value_;
+        hist_->forced_modified = false;
+        hist_->at = hist_->saved_at = ++hist_->next_at;
         ++edits_;
-        undo_.clear();
-        redo_.clear();
-        last_edit_ = Edit::None;
+        hist_->undo.clear();
+        hist_->redo.clear();
+        hist_->last = Edit::None;
         view_.cursor = at_end ? value_.size() : snap(value_, view_.cursor);
         view_.anchor = view_.cursor;
         drag_from_ = drag_to_ = view_.cursor;
     }
 
+    void follow() {
+        std::size_t was = known_.size();
+        std::size_t now = value_.size();
+        std::size_t keep = std::min(was, now);
+        std::size_t head = static_cast<std::size_t>(std::mismatch(known_.begin(), known_.begin() + static_cast<std::ptrdiff_t>(keep), value_.begin()).first - known_.begin());
+        std::size_t tail = static_cast<std::size_t>(std::mismatch(known_.rbegin(), known_.rbegin() + static_cast<std::ptrdiff_t>(keep - head), value_.rbegin()).first - known_.rbegin());
+        auto shift = [&](std::size_t pos) {
+            if (pos <= head) return snap(value_, pos);
+            if (pos >= was - tail) return snap(value_, pos - was + now);
+            return snap(value_, now - tail);
+        };
+        view_.cursor = shift(view_.cursor);
+        view_.anchor = shift(view_.anchor);
+        drag_from_ = shift(drag_from_);
+        drag_to_ = shift(drag_to_);
+        known_ = value_;
+        ++edits_;
+        followed_ = true;
+    }
+
     void notify() {
-        if (std::exchange(edited_, false) && on_change_) on_change_();
+        if (!std::exchange(edited_, false)) return;
+        if (doc_) doc_->changed();
+        if (on_change_) on_change_();
     }
 
     void select(std::size_t anchor, std::size_t cursor) {
@@ -484,7 +555,7 @@ protected:
     }
 
     void move(std::size_t pos, bool keep_anchor) {
-        last_edit_ = Edit::None;
+        hist_->last = Edit::None;
         view_.cursor = pos;
         if (!keep_anchor) view_.anchor = pos;
     }
@@ -503,7 +574,7 @@ protected:
 
     void replace(const std::string& text, Edit kind) {
         bool new_word = low() > 0 && (value_[low() - 1] == ' ' || value_[low() - 1] == '\n') && text != " ";
-        if (low() != high() || (kind == Edit::Type && new_word)) last_edit_ = Edit::None;
+        if (low() != high() || (kind == Edit::Type && new_word)) hist_->last = Edit::None;
         save(kind);
         cut(text);
     }
@@ -512,32 +583,33 @@ protected:
         std::size_t at = low();
         value_.replace(at, high() - at, text);
         known_ = value_;
-        at_ = ++next_at_;
+        hist_->at = ++hist_->next_at;
         ++edits_;
         edited_ = true;
         select(at + text.size(), at + text.size());
     }
 
     void save(Edit kind) {
-        redo_.clear();
-        if (kind == Edit::Other || kind != last_edit_) {
-            undo_.push_back({value_, view_.cursor, view_.anchor, at_});
-            if (undo_.size() > kMaxUndo) undo_.erase(undo_.begin());
+        hist_->redo.clear();
+        if (kind == Edit::Other || kind != hist_->last || hist_->owner != this) {
+            hist_->undo.push_back({value_, view_.cursor, view_.anchor, hist_->at});
+            if (hist_->undo.size() > kMaxUndo) hist_->undo.erase(hist_->undo.begin());
         }
-        last_edit_ = kind;
+        hist_->last = kind;
+        hist_->owner = this;
     }
 
     void restore(std::vector<State>& from, std::vector<State>& to) {
         if (from.empty()) return;
-        to.push_back({value_, view_.cursor, view_.anchor, at_});
+        to.push_back({value_, view_.cursor, view_.anchor, hist_->at});
         State s = std::move(from.back());
         from.pop_back();
         value_ = known_ = s.value;
-        at_ = s.at;
+        hist_->at = s.at;
         ++edits_;
         edited_ = true;
         select(s.anchor, s.cursor);
-        last_edit_ = Edit::None;
+        hist_->last = Edit::None;
     }
 
     std::size_t low() const { return std::min({view_.cursor, view_.anchor, value_.size()}); }
@@ -567,8 +639,6 @@ protected:
     std::string hint_;
     std::string& value_;
     std::string known_;
-    std::string saved_;
-    bool forced_modified_ = false;
     std::string shown_value_;
     View view_;
     View shown_;
@@ -601,12 +671,10 @@ protected:
     std::size_t drag_from_ = 0;
     std::size_t drag_to_ = 0;
     bool by_word_ = false;
-    Edit last_edit_ = Edit::None;
-    std::vector<State> undo_;
-    std::vector<State> redo_;
-    std::uint64_t at_ = 0;
-    std::uint64_t next_at_ = 0;
-    std::uint64_t saved_at_ = 0;
+    DocState* doc_ = nullptr;
+    TextHistory own_history_;
+    TextHistory* hist_ = &own_history_;
+    bool followed_ = false;
 };
 
 class InputBox : public TextBox {
@@ -741,7 +809,7 @@ private:
 
 class TextAreaBox : public TextBox {
 public:
-    TextAreaBox(std::string hint, std::string& value, int rows, std::function<void()> on_change) : TextBox(std::move(hint), value, std::move(on_change)), rows_(std::max(1, rows)) {
+    TextAreaBox(std::string hint, std::string& value, int rows, std::function<void()> on_change, DocState* doc = nullptr) : TextBox(std::move(hint), value, std::move(on_change), doc), rows_(std::max(1, rows)) {
         parts.push_back(&bar_.node());
         parts.push_back(&side_bar_.node());
     }
@@ -786,7 +854,8 @@ public:
         wrap();
         float step = lineStep(style_);
         if (!wraps()) side_scroll_ = std::clamp(side_scroll_, 0.f, maxSideScroll());
-        if (edits_ != placed_edits_ || !(view_ == placed_view_) || wraps() != placed_wrap_ || zoom_ != placed_zoom_) {
+        bool followed = std::exchange(followed_, false);
+        if (!followed && (edits_ != placed_edits_ || !(view_ == placed_view_) || wraps() != placed_wrap_ || zoom_ != placed_zoom_)) {
             std::size_t k = lineOf(caretPos(), upstream());
             float top = static_cast<float>(k) * step;
             if (top < scroll_) scroll_ = top;
@@ -1191,6 +1260,16 @@ private:
     std::size_t hit_pos_ = 0;
 };
 
+class EditorBox : public TextAreaBox {
+public:
+    explicit EditorBox(std::shared_ptr<DocState> doc) : TextAreaBox("", doc->text, 4, nullptr, doc.get()), doc_state_(std::move(doc)) {}
+
+    const char* type() const override { return "editor"; }
+
+private:
+    std::shared_ptr<DocState> doc_state_;
+};
+
 class SpinBox;
 
 class SpinButton : public Part {
@@ -1408,5 +1487,52 @@ NodePtr textarea(Attrs attrs, detail::Name hint, std::string text) {
     applyAttrs(*node, attrs);
     return node;
 }
+
+NodePtr editor(Attrs attrs, Document& doc) {
+    NodePtr node = std::make_unique<EditorBox>(DocState::of(doc));
+    applyAttrs(*node, attrs);
+    return node;
+}
+
+Document::Document() : state_(std::make_shared<DocState>()) {}
+
+Document::~Document() = default;
+
+Document::Document(Document&& other) noexcept : state_(std::exchange(other.state_, std::make_shared<DocState>())) {}
+
+Document& Document::operator=(Document&& other) noexcept {
+    if (this != &other) state_ = std::exchange(other.state_, std::make_shared<DocState>());
+    return *this;
+}
+
+const std::string& Document::text() const { return state_->text; }
+
+void Document::setText(std::string text) {
+    std::string clean = multiLine(text);
+    DocState& doc = *state_;
+    if (clean == doc.text) return;
+    TextHistory& history = doc.history;
+    history.redo.clear();
+    history.undo.push_back({doc.text, 0, 0, history.at});
+    if (history.undo.size() > kMaxUndo) history.undo.erase(history.undo.begin());
+    history.last = TextEdit::None;
+    history.at = ++history.next_at;
+    doc.text = std::move(clean);
+    doc.changed();
+}
+
+int Document::lineCount() const { return static_cast<int>(state_->lineStarts().size()); }
+
+std::string_view Document::line(int index) const {
+    const std::vector<std::size_t>& starts = state_->lineStarts();
+    if (index < 0 || static_cast<std::size_t>(index) >= starts.size()) return {};
+    std::size_t from = starts[static_cast<std::size_t>(index)];
+    std::size_t to = static_cast<std::size_t>(index) + 1 < starts.size() ? starts[static_cast<std::size_t>(index) + 1] - 1 : state_->text.size();
+    return std::string_view(state_->text).substr(from, to - from);
+}
+
+int Document::version() const { return state_->version; }
+
+void Document::onChange(std::function<void()> function) { state_->on_change = std::move(function); }
 
 }  // namespace cx::gui
